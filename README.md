@@ -1,72 +1,161 @@
-# spence-s-starter-template
+# XO Language Server
 
-[![Node.js CI](https://github.com/spence-s/spence-s-starter-template/actions/workflows/node.js.yml/badge.svg?branch=main&event=push)](https://github.com/spence-s/spence-s-starter-template/actions/workflows/node.js.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
-[![Node.js Version](https://img.shields.io/badge/node-%3E%3D24-brightgreen)](https://nodejs.org)
-[![npm version](https://img.shields.io/npm/v/spence-s-starter-template.svg)](https://www.npmjs.com/package/spence-s-starter-template)
+An editor-independent [Language Server Protocol](https://microsoft.github.io/language-server-protocol/)
+server for [XO](https://github.com/xojs/xo). It provides live diagnostics, quick
+fixes, suggestions, fix-all code actions, and document/range formatting using
+the XO version installed in your project.
 
-An opinionated starter template for publishing TypeScript and pure ESM Node.js libraries to npm.
+Extracted from [vscode-linter-xo](https://github.com/xojs/vscode-linter-xo).
+This package is pure ESM and does not require VS Code or its extension host.
 
-## Included
+## Requirements
 
-- Node.js 24 or newer with native TypeScript type stripping and watch mode
-- Strict TypeScript, erasable syntax, declaration files, and source maps
-- Node.js's native test runner and coverage
-- XO linting and formatting
-- GitHub Actions on supported Node.js versions
-- Husky, lint-staged, and Commitlint with Conventional Commits
-- npm-check-updates for dependency updates
-- `np` for npm releases
+- Node.js **24 or newer**, also satisfying your project's XO runtime requirements.
+- XO declared in the project's `dependencies` or `devDependencies`, with the
+  project dependencies installed.
+- An editor/LSP client that can start a server over stdio.
 
-## Use the template
+XO is intentionally not a runtime dependency of the server: each project keeps
+its own XO version, rules, plugins, and configuration. Only use the server in
+trusted projects, since XO and its configuration execute JavaScript.
 
-Create a repository from this GitHub template, clone it, then run:
+## Build and run this checkout
 
 ```sh
-npm install
+npm ci
+npm run build
+node dist/src/cli.js --stdio
+```
+
+The server waits for framed LSP messages; it does not accept source text as stdin
+like the XO command does. Configure your editor with this command and arguments:
+
+```text
+command: node
+arguments: /absolute/path/to/xo-language-server/dist/src/cli.js --stdio
+```
+
+For source development, Node's native TypeScript support can run the same CLI:
+
+```sh
+node src/cli.ts --stdio
+```
+
+## CLI and package installation
+
+The npm package exposes the `xo-language-server` executable. To test local
+installation before a release is published:
+
+```sh
+npm pack
+# In another directory, install the tarball printed by npm pack:
+npm install /absolute/path/to/xo-language-server/xo-language-server-0.0.0.tgz
+npx --no-install xo-language-server --help
+```
+
+After installation, an editor can run:
+
+```sh
+xo-language-server --stdio
+```
+
+Stdio is also the default when no arguments are supplied. `--help` and `--version`
+print metadata and exit; unsupported flags/transports fail on stderr. During an
+LSP session stdout contains only protocol messages, including LSP logging.
+The `prepack` hook builds the ESM JavaScript and declarations before packaging.
+
+## Editor configuration
+
+The server requests the **`xo` configuration section** when the client advertises
+`workspace.configuration`. Clients should return the contents of that section
+for the requested `scopeUri`.
+
+For example, a client settings object can contain:
+
+```json
+{
+  "xo": {
+    "enable": true,
+    "format": { "enable": true },
+    "options": {},
+    "overrideSeverity": "off",
+    "debounce": 0,
+    "validate": null
+  }
+}
+```
+
+Clients without `workspace.configuration` can send this same object through
+`initializationOptions` and subsequently through
+`workspace/didChangeConfiguration.params.settings`. The server does not send
+configuration requests to clients that do not support them.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `xo.enable` | `true` | Enable linting and code actions. |
+| `xo.format.enable` | `false` | Enable standard document/range formatting with XO fixes. |
+| `xo.options` | `{}` | Options passed to XO's `lintText`. The server supplies document path and working directory. |
+| `xo.overrideSeverity` | `"off"` | Preserve severity, or override it with `"info"`, `"warn"`, or `"error"`. |
+| `xo.debounce` | `0` | Delay in milliseconds used by the inherited lint queue. |
+| `xo.path` | unset | Custom XO module entry path, absolute, project-relative, or a `file:` URI. |
+| `xo.validate` | `null` | Automatic supported-language selection, or an explicit array of LSP language IDs. |
+
+Projects still need a package declaring XO, even when `xo.path` selects a custom
+module entry. Workspace discovery walks parent directories to find that package.
+Formatting is opt-in so attaching the server does not silently replace another
+formatter. The editor must separately choose this server as its formatter and
+enable its own format-on-save setting.
+
+### Supported documents
+
+Automatic defaults lint JavaScript/JSX and TypeScript/TSX. With XO 5 or newer they
+also enable Vue, Svelte, Astro, HTML, Markdown, JSON, JSONC, JSON5, and CSS. Explicit
+`xo.validate` arrays override these defaults; actual lint support still depends
+on the project's XO version/configuration. Clients must send the corresponding
+LSP IDs, such as `javascriptreact` for JSX and `typescriptreact` for TSX.
+
+### Protocol features
+
+- Incremental document synchronization and push diagnostics for open buffers.
+- Quick fixes, suggestions, and ESLint rule-disable actions.
+- `source.fixAll` and `source.fixAll.xo` actions, including requests without diagnostics.
+- Standard document/range formatting when `xo.format.enable` is true.
+- Standard `shutdown`/`exit` lifecycle.
+- The inherited optional `textDocument/xo/allFixes` request returns
+  `{documentVersion, edits}`. New clients can use standard code actions instead.
+
+## Development
+
+```sh
 npm run check
+npm run lint
 npm test
-npm run dev
+npm run test:coverage
 ```
 
-Customize these files before publishing:
+The tsconfigs remain those supplied by the starter template. Source and tests
+use `.ts` imports and erasable TypeScript syntax; the build rewrites local imports
+to `.js`. No bundler, CommonJS build, or TypeScript execution loader is needed.
+Importing the package's `XoLanguageServer` export does not start it automatically;
+process startup is confined to the CLI.
 
-- Package metadata in `package.json`
-- The author in `LICENSE`
-- `src/index.ts` and `test/index.test.ts`
-- This README
+The test suite includes the original server tests plus subprocess integration
+coverage of the compiled stdio CLI. See [test/tests.md](test/tests.md).
 
-Local TypeScript imports include their `.ts` extension. The compiler rewrites those extensions when building, while Node.js runs the source directly during development and testing.
+## Current limitations
 
-## Scripts
+This is an initial standalone extraction, not a replacement rollout for the
+existing VS Code extension. No editor clients have been switched to this package.
 
-| Command | Purpose |
-| --- | --- |
-| `npm run build` | Clean `dist` and compile JavaScript, declarations, and source maps |
-| `npm run check` | Type-check without emitting files |
-| `npm run dev` | Run `src/index.ts` in watch mode |
-| `npm run lint` | Lint the project with XO; append `-- --fix` to apply fixes |
-| `npm test` | Run the test suite once |
-| `npm run test:coverage` | Run tests with native coverage reporting |
-| `npm run test:watch` | Run tests in watch mode |
-| `npm run update` | Interactively update dependencies |
-| `npm run release` | Publish with `np` |
-| `npm start` | Run the compiled entry point |
-
-Before committing, run:
-
-```sh
-npm run check && npm run lint && npm test && npm run build
-```
-
-Git hooks lint staged files and validate commit messages against the [Conventional Commits](https://www.conventionalcommits.org/) format.
-
-## TypeScript
-
-The configuration targets native Node.js TypeScript execution with [`erasableSyntaxOnly`](https://www.typescriptlang.org/tsconfig/#erasableSyntaxOnly). Runtime TypeScript syntax such as enums and namespaces is intentionally unsupported. Published packages are compiled to JavaScript because Node.js does not strip types from dependencies in `node_modules`.
-
-See [Node.js TypeScript support](https://nodejs.org/api/typescript.html) for details.
+- Restart the language-server process after changing XO config files or project
+  dependencies. The VS Code client's file watchers were not copied, and Node/XO
+  may cache ESM configuration within a process.
+- Only stdio transport is supported by this CLI.
+- Diagnostics cover open buffers, not a full-project lint command.
+- Existing lint/fix queue behavior is preserved; runtime and cross-editor
+  compatibility beyond the integration tests still needs broader verification.
 
 ## License
 
-MIT © [Spencer Snyder](https://spencersnyder.io)
+MIT. The original server's Sam Verschueren copyright notice is preserved alongside
+this project's existing notice in [LICENSE](LICENSE).

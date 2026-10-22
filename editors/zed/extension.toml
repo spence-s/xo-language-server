@@ -1,0 +1,25 @@
+id = "xo-language-server"
+name = "XO Language Server"
+version = "0.0.1"
+schema_version = 1
+authors = ["Spencer Snyder <sasnyde2@gmail.com>"]
+description = "XO diagnostics, code actions, and formatting using your project’s XO version."
+repository = "https://github.com/spence-s/xo-language-server"
+
+[language_servers.xo]
+name = "XO Language Server"
+languages = ["JavaScript", "TypeScript", "TSX", "Vue.js", "Svelte", "Astro", "HTML", "Markdown", "JSON", "JSONC", "JSON5", "CSS"]
+
+[language_servers.xo.language_ids]
+JavaScript = "javascript"
+TypeScript = "typescript"
+TSX = "typescriptreact"
+"Vue.js" = "vue"
+Svelte = "svelte"
+Astro = "astro"
+HTML = "html"
+Markdown = "markdown"
+JSON = "json"
+JSONC = "jsonc"
+JSON5 = "json5"
+CSS = "css"

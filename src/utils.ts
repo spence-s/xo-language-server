@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import * as node from 'vscode-languageserver/node';
-import loadJsonFile from 'load-json-file';
+import {loadJsonFileSync} from 'load-json-file';
 import {URI} from 'vscode-uri';
 import type {Linter} from 'eslint';
 
@@ -115,7 +115,7 @@ export async function findXoRoot(cwd: string): Promise<XoResult> {
       return {};
     }
 
-    const pkgJson = loadJsonFile.sync<PkgJson>(pkgPath);
+    const pkgJson = loadJsonFileSync<PkgJson>(pkgPath);
     const deps: Deps = {
       ...pkgJson.dependencies,
       ...pkgJson.devDependencies,

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import {Files} from 'vscode-languageserver/node';
 import {URI} from 'vscode-uri';
-import loadJsonFile from 'load-json-file';
+import {loadJsonFile} from 'load-json-file';
 
 export type ResolvedXoLocation = {
   xoUri: string;

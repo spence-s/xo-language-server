@@ -2,11 +2,14 @@ import process from 'node:process';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {once} from 'node:events';
+import {createServer, type AddressInfo, type Socket} from 'node:net';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {test, type TestContext} from 'node:test';
 import {
   createProtocolConnection,
+  IPCMessageReader,
+  IPCMessageWriter,
   type InitializeResult,
   type PublishDiagnosticsParams,
   type CodeAction,
@@ -21,7 +24,7 @@ const cli = fileURLToPath(new URL('../../dist/src/cli.js', import.meta.url));
  * entry point cannot accidentally start an LSP listener for help or version.
  * Startup errors must remain on stderr rather than corrupting the stdio stream.
  */
-void test('compiled CLI exposes help/version and rejects unsupported transports', (t: TestContext) => {
+void test('compiled CLI exposes help/version and validates library arguments', (t: TestContext) => {
   const help = spawnSync(process.execPath, [cli, '--help'], {encoding: 'utf8', timeout: 10_000});
   t.assert.strictEqual(help.status, 0);
   t.assert.match(help.stdout, /Usage: xo-language-server/v);
@@ -32,20 +35,49 @@ void test('compiled CLI exposes help/version and rejects unsupported transports'
   t.assert.match(version.stdout, /^\d+\.\d+\.\d+\n$/v);
   t.assert.strictEqual(version.stderr, '');
 
-  const invalid = spawnSync(process.execPath, [cli, '--socket', '1234'], {encoding: 'utf8', timeout: 10_000});
-  t.assert.strictEqual(invalid.status, 1);
-  t.assert.strictEqual(invalid.stdout, '');
-  t.assert.match(invalid.stderr, /Unknown option/v);
+  const invalidCases = [
+    {args: ['--unknown'], error: /Unknown option/v},
+    {args: [], error: /Choose exactly one transport/v},
+    {args: ['--stdio', '--node-ipc'], error: /Choose exactly one transport/v},
+    {args: ['--socket=1234', '--socket=5678'], error: /Choose exactly one transport/v},
+    {args: ['--socket'], error: /argument missing/v},
+    {args: ['--socket=0'], error: /integer port/v},
+    {args: ['--socket=65536'], error: /integer port/v},
+    {args: ['--socket=1234junk'], error: /integer port/v},
+    {args: ['--pipe='], error: /nonempty path/v},
+    {args: ['--pipe=a=b'], error: /must use --pipe <path>/v},
+    {args: ['--stdio', '--clientProcessId=1', '--clientProcessId=2'], error: /only be supplied once/v},
+    {args: ['--stdio', '--clientProcessId=0'], error: /positive process ID/v},
+    {args: ['--stdio', '--clientProcessId=12junk'], error: /positive process ID/v},
+    {args: ['--node-ipc'], error: /parent process IPC channel/v},
+  ];
+  /* eslint-disable node-test/no-conditional-assertion -- Both fixed tables are nonempty and every row must be checked. */
+  for (const {args, error} of invalidCases) {
+    const invalid = spawnSync(process.execPath, [cli, ...args], {encoding: 'utf8', timeout: 10_000});
+    t.assert.strictEqual(invalid.status, 1, args.join(' '));
+    t.assert.strictEqual(invalid.stdout, '');
+    t.assert.match(invalid.stderr, error);
+  }
+
+  // Metadata must not import the library and start its client-process watchdog.
+  for (const flag of ['--help', '--version']) {
+    const metadata = spawnSync(process.execPath, [cli, flag, `--clientProcessId=${process.pid}`], {encoding: 'utf8', timeout: 10_000});
+    t.assert.strictEqual(metadata.status, 0);
+    t.assert.strictEqual(metadata.stderr, '');
+  }
+  /* eslint-enable node-test/no-conditional-assertion */
 });
 
-for (const isSupportsConfiguration of [false, true]) {
+for (const transport of ['stdio-basic', 'stdio', 'node-ipc', 'socket', 'socket-equals', 'pipe', 'pipe-equals']) {
+  const isSupportsConfiguration = transport !== 'stdio-basic';
   /**
    * Drives the compiled server through actual LSP messages against a temporary
    * project using real XO. Both client configuration modes must work without
-   * VS Code defaults, and source fix-all must not require client diagnostics.
+   * VS Code defaults over every library transport, and source fix-all must not require
+   * client diagnostics.
    * Cleanup always terminates the process and removes the temporary workspace.
    */
-  void test(`stdio CLI lint/fix/format lifecycle (workspace/configuration=${isSupportsConfiguration})`, {timeout: 30_000}, async (t: TestContext) => {
+  void test(`${transport} CLI lint/fix/format lifecycle (workspace/configuration=${isSupportsConfiguration})`, {timeout: 30_000}, async (t: TestContext) => {
     const workspace = await mkdtemp(path.join(process.cwd(), '.test-workspace-cli-'));
     t.after(async () => {
       await rm(workspace, {recursive: true, force: true});
@@ -60,17 +92,64 @@ for (const isSupportsConfiguration of [false, true]) {
       writeFile(documentPath, originalText),
     ]);
 
-    // Exercise both explicit --stdio and the default stdio transport.
-    const child = spawn(process.execPath, [cli, ...(isSupportsConfiguration ? ['--stdio'] : [])], {
+    let args = [transport === 'stdio-basic' ? '--stdio' : `--${transport}`];
+    let connected: Promise<Socket> | undefined;
+    if (transport.startsWith('socket') || transport.startsWith('pipe')) {
+      // The language client listens; the language server connects to it.
+      const listener = createServer();
+      t.after(() => {
+        listener.close();
+      });
+      const pipePath = process.platform === 'win32'
+        ? String.raw`\\.\pipe\xo-lsp-${path.basename(workspace)}`
+        : path.join(workspace, 'lsp.sock');
+      if (transport.startsWith('socket')) {
+        listener.listen(0, '127.0.0.1');
+      } else {
+        listener.listen(pipePath);
+      }
+
+      try {
+        await once(listener, 'listening');
+      } catch (error) {
+        // Restricted CI/sandboxes may forbid both TCP and Unix socket listeners.
+        // Other failures still fail the test rather than hiding transport bugs.
+        if (['EPERM', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+          t.skip('Environment does not permit socket listeners.');
+          return;
+        }
+
+        throw error;
+      }
+
+      connected = once(listener, 'connection').then(([socket]) => socket as Socket);
+      const option = transport.startsWith('socket') ? 'socket' : 'pipe';
+      const value = option === 'socket' ? String((listener.address() as AddressInfo).port) : pipePath;
+      args = transport.endsWith('-equals') ? [`--${option}=${value}`] : [`--${option}`, value];
+    }
+
+    args.push('--clientProcessId', String(process.pid));
+    const child = spawn(process.execPath, [cli, ...args], {
       cwd: workspace,
-      stdio: ['pipe', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe', ...(transport === 'node-ipc' ? ['ipc' as const] : [])],
+    });
+    t.after(() => {
+      child.kill();
     });
     let stderr = '';
     const decoder = new TextDecoder();
-    child.stderr.on('data', (chunk: Uint8Array) => {
+    child.stderr!.on('data', (chunk: Uint8Array) => {
       stderr += decoder.decode(chunk, {stream: true});
     });
-    const connection = createProtocolConnection(child.stdout, child.stdin);
+    const socket = connected ? await connected : undefined;
+    t.after(() => {
+      socket?.destroy();
+    });
+    const connection = socket
+      ? createProtocolConnection(socket, socket)
+      : (transport === 'node-ipc'
+        ? createProtocolConnection(new IPCMessageReader(child), new IPCMessageWriter(child))
+        : createProtocolConnection(child.stdout!, child.stdin!));
     t.after(() => {
       connection.dispose();
       child.kill();
@@ -163,7 +242,7 @@ for (const isSupportsConfiguration of [false, true]) {
  * shutdown must terminate unsuccessfully, rather than leaving a server alive.
  */
 void test('stdio CLI exits with status 1 when shutdown was omitted', {timeout: 10_000}, async (t: TestContext) => {
-  const child = spawn(process.execPath, [cli], {stdio: ['pipe', 'pipe', 'pipe']});
+  const child = spawn(process.execPath, [cli, '--stdio'], {stdio: ['pipe', 'pipe', 'pipe']});
   const connection = createProtocolConnection(child.stdout, child.stdin);
   t.after(() => {
     connection.dispose();
@@ -175,4 +254,31 @@ void test('stdio CLI exits with status 1 when shutdown was omitted', {timeout: 1
   await connection.sendNotification('exit');
   const [code] = await exited;
   t.assert.strictEqual(code, 1);
+});
+
+/**
+ * Verifies that the library receives --clientProcessId unchanged and owns the
+ * watchdog. The initialize request deliberately omits processId, so only the
+ * command-line option can make the server exit when the watched process dies.
+ * All subprocesses are terminated even if a request or assertion fails.
+ */
+void test('CLI delegates client-process monitoring to the library', {timeout: 10_000}, async (t: TestContext) => {
+  const client = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio: 'ignore'});
+  t.after(() => {
+    client.kill();
+  });
+  await once(client, 'spawn');
+  const child = spawn(process.execPath, [cli, '--stdio', `--clientProcessId=${client.pid}`], {stdio: ['pipe', 'pipe', 'pipe']});
+  const connection = createProtocolConnection(child.stdout, child.stdin);
+  t.after(() => {
+    connection.dispose();
+    child.kill();
+  });
+  connection.listen();
+  await connection.sendRequest('initialize', {capabilities: {}});
+  const exited = once(child, 'exit') as Promise<[number | undefined, NodeJS.Signals | undefined]>;
+  client.kill();
+  const [code, signal] = await exited;
+  t.assert.strictEqual(code, 1);
+  t.assert.strictEqual(signal, null);
 });

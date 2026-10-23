@@ -2,6 +2,7 @@ import process from 'node:process';
 import path from 'node:path';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {describe, test, type TestContext} from 'node:test';
+import {createConnection, ProposedFeatures} from 'vscode-languageserver/node';
 import {TextDocument} from 'vscode-languageserver-textdocument';
 import {CodeActionKind, type CancellationToken} from 'vscode-languageserver';
 import {URI} from 'vscode-uri';
@@ -47,7 +48,7 @@ void describe('Server lint flow', () => {
     ]);
     documents.all = documents.values;
 
-    const server = new Server();
+    const server = new Server(createConnection(ProposedFeatures.all, process.stdin, process.stdout));
     Object.defineProperty(server, 'documents', {value: documents});
     server.configurationCache.set(uri, {
       enable: true,

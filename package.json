@@ -59,14 +59,14 @@
     "p-debounce": "^5.1.1",
     "queue": "^7.0.0",
     "vscode-languageserver": "^10.1.2",
-    "vscode-languageserver-textdocument": "^1.0.15",
+    "vscode-languageserver-textdocument": "^1.0.16",
     "vscode-uri": "^3.2.0"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.3",
-    "@commitlint/config-conventional": "^21.2.3",
+    "@commitlint/cli": "^21.2.4",
+    "@commitlint/config-conventional": "^21.2.4",
     "@types/node": "^24.19.0",
-    "eslint": "^10.0.0",
+    "eslint": "^10.13.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.0",
     "np": "^12.1.1",

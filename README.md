@@ -13,7 +13,7 @@ This package is pure ESM and does not require VS Code or its extension host.
 - Node.js **24 or newer**, also satisfying your project's XO runtime requirements.
 - XO declared in the project's `dependencies` or `devDependencies`, with the
   project dependencies installed.
-- An editor/LSP client that can start a server over stdio.
+- An editor/LSP client that can start a server over stdio, Node IPC, TCP, or a named pipe/Unix socket.
 
 XO is intentionally not a runtime dependency of the server: each project keeps
 its own XO version, rules, plugins, and configuration. Only use the server in
@@ -59,9 +59,26 @@ After installation, an editor can run:
 xo-language-server --stdio
 ```
 
-Stdio is also the default when no arguments are supplied. `--help` and `--version`
-print metadata and exit; unsupported flags/transports fail on stderr. During an
-LSP session stdout contains only protocol messages, including LSP logging.
+A transport flag is required. The CLI validates arguments and delegates transport
+selection to `vscode-languageserver` without rewriting them:
+
+| Flag | Transport |
+| --- | --- |
+| `--stdio` | stdin/stdout |
+| `--node-ipc` | Existing Node IPC channel (for example, via `child_process.fork`) |
+| `--socket <port>` | Connect to the client's TCP listener on `127.0.0.1` |
+| `--pipe <path>` | Connect to the client's named pipe or Unix-domain socket |
+
+Choose exactly one transport. `--socket`, `--pipe`, and `--clientProcessId` also
+accept `--option=value`. For pipe paths containing `=`, use the spaced form.
+`--clientProcessId <pid>` enables the library's watchdog, which exits when the
+client disappears. Socket ports must be integers from 1 to 65535, and client
+process IDs must be positive integers up to 2147483647.
+
+`--help` and `--version` print metadata and exit without loading the server.
+Unknown flags and invalid arguments fail on stderr. During a stdio session,
+stdout contains only protocol messages; the library redirects console logging
+to LSP log messages.
 The `prepack` hook builds the ESM JavaScript and declarations before packaging.
 
 ## Editor configuration
@@ -137,10 +154,13 @@ The tsconfigs remain those supplied by the starter template. Source and tests
 use `.ts` imports and erasable TypeScript syntax; the build rewrites local imports
 to `.js`. No bundler, CommonJS build, or TypeScript execution loader is needed.
 Importing the package's `XoLanguageServer` export does not start it automatically;
-process startup is confined to the CLI.
+process startup is confined to the CLI. Constructing `new XoLanguageServer()`
+uses the library's command-line transport selection. Embedded callers can pass
+an existing LSP `Connection` to the constructor instead. The underlying library
+checks `--clientProcessId` at import time, even for embedded callers.
 
 The test suite includes the original server tests plus subprocess integration
-coverage of the compiled stdio CLI. See [test/tests.md](test/tests.md).
+coverage of the compiled CLI across all supported transports. See [test/tests.md](test/tests.md).
 
 ## Current limitations
 
@@ -150,7 +170,6 @@ existing VS Code extension. No editor clients have been switched to this package
 - Restart the language-server process after changing XO config files or project
   dependencies. The VS Code client's file watchers were not copied, and Node/XO
   may cache ESM configuration within a process.
-- Only stdio transport is supported by this CLI.
 - Diagnostics cover open buffers, not a full-project lint command.
 - Existing lint/fix queue behavior is preserved; runtime and cross-editor
   compatibility beyond the integration tests still needs broader verification.

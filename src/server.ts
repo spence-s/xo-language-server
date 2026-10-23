@@ -92,9 +92,10 @@ class LintServer {
   settings: XoConfig = {};
 
   /**
-	 * Creates the stdio LSP boundary and registers document, lifecycle, and edit
-	 * handlers. The server does not depend on an editor extension host: stdin and
-	 * stdout carry only framed protocol messages, including client-facing logs.
+	 * Creates the LSP boundary and registers document, lifecycle, and edit handlers.
+	 * By default the library selects the transport from process arguments.
+	 * An explicit connection lets embedded callers own their transport
+	 * without depending on the host process arguments or patching its console.
 	 */
   constructor() {
     /**
@@ -125,7 +126,7 @@ class LintServer {
     /**
 		 * Connection
 		 */
-    this.connection = createConnection(ProposedFeatures.all, process.stdin, process.stdout);
+    this.connection = createConnection(ProposedFeatures.all);
 
     /**
 		 * Documents

@@ -27,6 +27,9 @@ their npm lifecycle hooks, so CI does not depend on a pre-existing `dist/`.
 - Real XO linting, cached edits, formatting, and clearing diagnostics.
 - CLI help/version/error handling without opening an LSP listener.
 - Real stdio sessions with and without `workspace.configuration` support.
+- IPC, TCP, and pipe sessions, including spaced and inline transport values.
+- CLI argument validation and client-process watchdog delegation.
+- Socket/pipe sessions are skipped only when the environment denies listener creation.
 - Default enable behavior without an editor extension manifest.
 - Source fix-all requests with no client-provided diagnostics.
 - Disabling the server through settings changes and clearing stale diagnostics.

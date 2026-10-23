@@ -1,3 +1,4 @@
+import process from 'node:process';
 import {
   after,
   beforeEach,
@@ -6,6 +7,7 @@ import {
   type Mock,
   type TestContext,
 } from 'node:test';
+import {createConnection, ProposedFeatures} from 'vscode-languageserver/node';
 import {TextDocument} from 'vscode-languageserver-textdocument';
 import {
   Position,
@@ -42,7 +44,7 @@ void describe('Server code actions', () => {
   documents.all = documents.values;
 
   // @ts-expect-error The test fixture intentionally replaces readonly server dependencies with mocks.
-  const server: CodeActionTestServer = new Server();
+  const server: CodeActionTestServer = new Server(createConnection(ProposedFeatures.all, process.stdin, process.stdout));
   Object.defineProperties(server, {
     documents: {value: documents},
     log: {value: noop, writable: true},

@@ -1,4 +1,6 @@
+import process from 'node:process';
 import {test, describe, type TestContext} from 'node:test';
+import {createConnection, ProposedFeatures} from 'vscode-languageserver/node';
 import Server from '../src/server.ts';
 import {makeDiagnostic} from '../src/utils.ts';
 
@@ -8,7 +10,7 @@ void describe('Server', () => {
   });
 
   void test('Server can instantiate', (t: TestContext) => {
-    const server = new Server();
+    const server = new Server(createConnection(ProposedFeatures.all, process.stdin, process.stdout));
     t.assert.strictEqual(typeof server, 'object');
   });
 

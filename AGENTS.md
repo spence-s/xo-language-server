@@ -7,4 +7,11 @@ This is a Node.js 24+ TypeScript library using pure ESM and native type strippin
 - Use erasable TypeScript syntax; do not add CommonJS.
 - Add or update tests for behavior changes.
 - Run `npm run lint -- --fix` to format code
-- Run `npm run check && npm run lint && npm test` before finishing.
+- Run `npm run build && npm run check && npm run lint && npm test` before finishing.
+
+## LSP
+
+This project is an LSP server and cli implementation. 
+
+Review the LSP specification here:
+https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/

@@ -40,3 +40,11 @@ Temporary XO workspaces are created inside the checkout so installed XO and its
 transitive dependencies are available. Test cleanup removes them on completion.
 The inherited ESM-config-cache test intentionally documents a current limitation:
 a server process restart is still needed to reliably reload JavaScript XO config.
+
+## Error status integration
+
+`integration/status.test.ts` exercises a real invalid XO configuration, error-level
+logging without popups, project status without capability negotiation, repeated-error suppression,
+skipped linting, successful retry and recurrence, and request settlement for
+non-Error throws. Recovery uses a controlled XO implementation because failed
+ESM imports cannot reliably be reloaded in the same process.

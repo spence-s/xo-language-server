@@ -108,7 +108,9 @@ async function getLintResults(
   process.chdir(lintTextOptions.cwd);
 
   try {
-    return await xo.lintText(contents, lintTextOptions);
+    const result = await xo.lintText(contents, lintTextOptions);
+    this.reportStatus(document.uri);
+    return result;
   } finally {
     if (cwd !== process.cwd()) {
       process.chdir(cwd);

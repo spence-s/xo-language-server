@@ -162,6 +162,40 @@ underlying library also checks `--clientProcessId` at import time.
 The test suite includes the original server tests plus subprocess integration
 coverage of the compiled CLI across all supported transports. See [test/tests.md](test/tests.md).
 
+## Error reporting and optional editor status
+
+Background lint failures clear stale diagnostics and fixes and are logged through
+`window/logMessage` with error severity, including the stack and available causes.
+They do not trigger error popups. Formatting and code-action requests still return
+errors when they fail. Every failure is logged; identical status updates are suppressed.
+
+The server sends `xo/status` notifications whenever the error status changes.
+No capability negotiation or initialization option is needed. Clients can handle
+these notifications to display a persistent error indicator:
+
+```json
+{"scopeUri": "file:///workspace/project", "state": "error", "message": "Unable to load XO configuration"}
+```
+
+After XO successfully runs again in that scope:
+
+```json
+{"scopeUri": "file:///workspace/project", "state": "ready"}
+```
+
+The scope is the discovered XO package-root URI, falling back to the document URI
+when discovery has not succeeded. This reports the last observed operational
+failure, not an aggregate health check: a successful XO run clears the project's
+previous error. Skipped or disabled linting does not clear it. Ordinary lint
+violations are diagnostics, not status errors. No initial ready notification is
+sent, and clients must discard old status when the server restarts or disconnects.
+Clients without a status handler still receive standard logs, diagnostics, and
+request errors; they do not display a custom status indicator.
+The package exports `xoStatusNotification` and `XoStatusParameters` for client use.
+
+This protocol does not change configuration caching or add automatic recovery;
+configuration changes may still require a server restart as described below.
+
 ## Current limitations
 
 This is an initial standalone extraction, not a replacement rollout for the

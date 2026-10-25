@@ -33,6 +33,7 @@ import getLintResults from './get-lint-results.ts';
 import {lintDocument, lintDocuments} from './lint-document.ts';
 import {log, logError} from './logger.ts';
 import resolveXo from './resolve-xo.ts';
+import {xoStatusNotification, type XoStatusParameters} from './status.ts';
 import type {
   XoConfig,
   DocumentFix,
@@ -90,6 +91,7 @@ class LintServer {
   // can supply the same xo section through initialization options or settings.
   supportsConfiguration = false;
   settings: XoConfig = {};
+  readonly statusErrors = new Map<string, string>();
 
   /**
 	 * Creates the LSP boundary and registers document, lifecycle, and edit handlers.
@@ -240,6 +242,36 @@ class LintServer {
   }
 
   /**
+   * Logs operational failures and publishes the last observed error for a project
+   * through XO status notifications. Cached discovery avoids doing more I/O
+   * while handling an error; before discovery succeeds, the document is the scope.
+   * Only an actual successful XO run calls this without an error. This is a last
+   * failure indicator, not an aggregate health check of every server feature.
+   */
+  reportStatus(uri: string, error?: Error): void {
+    if (error) {
+      this.logError(error);
+    }
+
+    const scopeUri = this.foldersCache.get(path.dirname(uri))?.uri ?? uri;
+    const previous = this.statusErrors.get(scopeUri);
+    if (previous === error?.message) {
+      return;
+    }
+
+    if (error) {
+      this.statusErrors.set(scopeUri, error.message);
+    } else {
+      this.statusErrors.delete(scopeUri);
+    }
+
+    const status: XoStatusParameters = error
+      ? {scopeUri, state: 'error', message: error.message}
+      : {scopeUri, state: 'ready'};
+    void this.connection.sendNotification(xoStatusNotification, status);
+  }
+
+  /**
 	 * Invalidates editor settings and resolved XO modules before relinting every
 	 * open document. In particular, `xo.path` can select a different module, so
 	 * retaining the old module cache across a settings notification is unsafe.
@@ -276,9 +308,9 @@ class LintServer {
 
             resolve(documentFix);
           } catch (error: unknown) {
-            if (error instanceof Error) {
-              reject(error);
-            }
+            const failure = error instanceof Error ? error : new Error(String(error));
+            this.reportStatus(parameters.textDocument.uri, failure);
+            reject(failure);
           }
         })().finally(() => {
           done?.();
@@ -337,10 +369,12 @@ class LintServer {
 
           resolve(edits);
         } catch (error: unknown) {
-          if (error instanceof Error) {
-            this.logError(error);
-            reject(error);
+          const failure = error instanceof Error ? error : new Error(String(error));
+          if (!(failure instanceof ResponseError)) {
+            this.reportStatus(parameters.textDocument.uri, failure);
           }
+
+          reject(failure);
         }
       };
 
@@ -422,10 +456,12 @@ class LintServer {
 
           resolve(codeActions);
         } catch (error: unknown) {
-          if (error instanceof Error) {
-            this.logError(error);
-            reject(error);
+          const failure = error instanceof Error ? error : new Error(String(error));
+          if (!(failure instanceof ResponseError)) {
+            this.reportStatus(parameters.textDocument.uri, failure);
           }
+
+          reject(failure);
         }
       };
 
@@ -460,9 +496,7 @@ class LintServer {
         const debouncedFunc = debounce(this.lintDocument, config.debounce ?? 0).bind(this);
         await debouncedFunc(event.document);
       } catch (error: unknown) {
-        if (error instanceof Error) {
-          this.logError(error);
-        }
+        this.reportStatus(event.document.uri, error instanceof Error ? error : new Error(String(error)));
       }
     };
 

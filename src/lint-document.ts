@@ -123,14 +123,7 @@ export async function lintDocument(this: LintServer, document: TextDocument): Pr
       diagnostics: [],
     });
 
-    if (error instanceof Error) {
-      if (error.message?.includes('Failed to resolve module')) {
-        error.message += '. Ensure that xo has been installed.';
-      }
-
-      this.connection.window.showErrorMessage(error.message);
-      this.logError(error);
-    }
+    this.reportStatus(document.uri, error instanceof Error ? error : new Error(String(error)));
   }
 }
 

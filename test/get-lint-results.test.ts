@@ -1,11 +1,13 @@
 import process from 'node:process';
 import path from 'node:path';
 import {test, type TestContext} from 'node:test';
-import {createConnection, ProposedFeatures} from 'vscode-languageserver/node';
 import {TextDocument} from 'vscode-languageserver-textdocument';
 import {URI} from 'vscode-uri';
 import Server from '../src/server.ts';
 import type {XoResult} from '../src/types.ts';
+
+// Server construction deliberately follows the production argv transport path.
+process.argv.push('--stdio');
 
 const legacyDefaultLanguages = [
   'javascript',
@@ -50,7 +52,7 @@ function createEmptyReport(cwd: string): XoResult {
  * in the resolved version or explicit editor setting being tested.
  */
 void test('additional default file types require XO 5 unless explicitly validated', async (t: TestContext) => {
-  const server = new Server(createConnection(ProposedFeatures.all, process.stdin, process.stdout));
+  const server = new Server();
   const cwd = process.cwd();
   const documentPath = path.join(cwd, 'example.css');
   const document = TextDocument.create(URI.file(documentPath).toString(), 'css', 1, 'a {}');

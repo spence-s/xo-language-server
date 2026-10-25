@@ -2,11 +2,13 @@ import process from 'node:process';
 import path from 'node:path';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {describe, test, type TestContext} from 'node:test';
-import {createConnection, ProposedFeatures} from 'vscode-languageserver/node';
 import {TextDocument} from 'vscode-languageserver-textdocument';
 import {CodeActionKind, type CancellationToken} from 'vscode-languageserver';
 import {URI} from 'vscode-uri';
 import Server from '../../src/server.ts';
+
+// Server construction deliberately follows the production argv transport path.
+process.argv.push('--stdio');
 
 // eslint-disable-next-line @typescript-eslint/no-empty-function
 const noop = () => {};
@@ -48,7 +50,7 @@ void describe('Server lint flow', () => {
     ]);
     documents.all = documents.values;
 
-    const server = new Server(createConnection(ProposedFeatures.all, process.stdin, process.stdout));
+    const server = new Server();
     Object.defineProperty(server, 'documents', {value: documents});
     server.configurationCache.set(uri, {
       enable: true,

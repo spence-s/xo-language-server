@@ -155,9 +155,9 @@ use `.ts` imports and erasable TypeScript syntax; the build rewrites local impor
 to `.js`. No bundler, CommonJS build, or TypeScript execution loader is needed.
 Importing the package's `XoLanguageServer` export does not start it automatically;
 process startup is confined to the CLI. Constructing `new XoLanguageServer()`
-uses the library's command-line transport selection. Embedded callers can pass
-an existing LSP `Connection` to the constructor instead. The underlying library
-checks `--clientProcessId` at import time, even for embedded callers.
+uses the underlying library's command-line transport selection, so callers must
+provide `--stdio`, `--node-ipc`, `--socket`, or `--pipe` in `process.argv`. The
+underlying library also checks `--clientProcessId` at import time.
 
 The test suite includes the original server tests plus subprocess integration
 coverage of the compiled CLI across all supported transports. See [test/tests.md](test/tests.md).

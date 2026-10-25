@@ -7,10 +7,12 @@ import {
   type Mock,
   type TestContext,
 } from 'node:test';
-import {createConnection, ProposedFeatures} from 'vscode-languageserver/node';
 import {TextDocument} from 'vscode-languageserver-textdocument';
 import type {Connection} from 'vscode-languageserver';
 import Server from '../../src/server.ts';
+
+// Server construction deliberately follows the production argv transport path.
+process.argv.push('--stdio');
 
 // eslint-disable-next-line @typescript-eslint/no-empty-function
 const noop = () => {};
@@ -36,7 +38,7 @@ void describe('Server documents syncing', () => {
   documents.all = documents.values;
 
   // @ts-expect-error The test fixture intentionally replaces readonly server dependencies with mocks.
-  const server: DocumentSyncTestServer = new Server(createConnection(ProposedFeatures.all, process.stdin, process.stdout));
+  const server: DocumentSyncTestServer = new Server();
   Object.defineProperties(server, {
     documents: {value: documents},
     log: {value: noop, writable: true},

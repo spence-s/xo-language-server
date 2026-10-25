@@ -1,10 +1,12 @@
 import process from 'node:process';
 import {describe, test, type TestContext} from 'node:test';
-import {createConnection, ProposedFeatures} from 'vscode-languageserver/node';
 import Server from '../../src/server.ts';
 
+// Server construction deliberately follows the production argv transport path.
+process.argv.push('--stdio');
+
 void describe('Server.handleInitialize', () => {
-  const server = new Server(createConnection(ProposedFeatures.all, process.stdin, process.stdout));
+  const server = new Server();
 
   void test('Server.handleInitialize is a function', (t: TestContext) => {
     t.assert.strictEqual(typeof server.handleInitialize, 'function');

@@ -93,9 +93,8 @@ class LintServer {
 
   /**
 	 * Creates the LSP boundary and registers document, lifecycle, and edit handlers.
-	 * By default the library selects the transport from process arguments.
-	 * An explicit connection lets embedded callers own their transport
-	 * without depending on the host process arguments or patching its console.
+	 * The underlying language-server library selects the transport from process
+	 * arguments so every caller uses the same stdio, IPC, socket, or pipe behavior.
 	 */
   constructor() {
     /**

@@ -7,7 +7,6 @@ import {
   type Mock,
   type TestContext,
 } from 'node:test';
-import {createConnection, ProposedFeatures} from 'vscode-languageserver/node';
 import {TextDocument} from 'vscode-languageserver-textdocument';
 import {
   Position,
@@ -25,6 +24,9 @@ import {
   getIgnoreNextLineCodeAction,
   getIgnoreFileCodeAction,
 } from '../stubs.ts';
+
+// Server construction deliberately follows the production argv transport path.
+process.argv.push('--stdio');
 
 // eslint-disable-next-line @typescript-eslint/no-empty-function
 const noop = () => {};
@@ -44,7 +46,7 @@ void describe('Server code actions', () => {
   documents.all = documents.values;
 
   // @ts-expect-error The test fixture intentionally replaces readonly server dependencies with mocks.
-  const server: CodeActionTestServer = new Server(createConnection(ProposedFeatures.all, process.stdin, process.stdout));
+  const server: CodeActionTestServer = new Server();
   Object.defineProperties(server, {
     documents: {value: documents},
     log: {value: noop, writable: true},

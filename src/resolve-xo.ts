@@ -31,7 +31,7 @@ async function resolveXo(this: LintServer, document: TextDocument): Promise<Reso
   const {xoUri, version} = await resolveXoLocation(
     folderPath,
     customPath,
-    this.connection.tracer.log,
+    this.connection.tracer.log.bind(this.connection.tracer),
   );
   const {default: xo} = await import(xoUri) as {default: Xo};
 

@@ -5,6 +5,7 @@ import {describe, test, type TestContext} from 'node:test';
 import {TextDocument} from 'vscode-languageserver-textdocument';
 import {CodeActionKind, type CancellationToken} from 'vscode-languageserver';
 import {URI} from 'vscode-uri';
+import {Files} from 'vscode-languageserver/node';
 import Server from '../../src/server.ts';
 
 // Server construction deliberately follows the production argv transport path.
@@ -115,6 +116,33 @@ void describe('Server lint flow', () => {
       version: 2,
       diagnostics: [],
     });
+  });
+
+  /**
+   * Exercises the resolver's trace callback with the real language-server tracer.
+   * Files.resolve does not normally trace when NODE_PATH is omitted, so emitting
+   * a trace here protects its callback receiver without depending on environment
+   * configuration. Module loading and version discovery still use real XO.
+   */
+  void test('XO resolution preserves the tracer receiver', async (t: TestContext) => {
+    const server = new Server();
+    const root = process.cwd();
+    const document = TextDocument.create(URI.file(path.join(root, 'example.js')).toString(), 'javascript', 1, '');
+    t.mock.method(server, 'getDocumentFolder', async () => ({uri: URI.file(root).toString()}));
+    t.mock.method(server, 'getDocumentConfig', async () => ({}));
+    t.mock.method(server, 'log', noop);
+    const resolver = t.mock.method(Files, 'resolve', async (_name: string, _nodePath: string | undefined, _cwd: string, tracer?: (message: string) => void) => {
+      tracer?.('Resolving XO');
+      return path.join(root, 'node_modules/xo/dist/index.js');
+    });
+    t.after(async () => {
+      await server.handleShutdown();
+      server.connection.dispose();
+    });
+
+    const resolved = await server.resolveXo(document);
+    t.assert.strictEqual(typeof resolved.xo.lintText, 'function');
+    t.assert.strictEqual(resolver.mock.callCount(), 1);
   });
 
   /**

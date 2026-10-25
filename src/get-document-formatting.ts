@@ -1,4 +1,3 @@
-import {TextDocument} from 'vscode-languageserver-textdocument';
 import {TextEdit, Range} from 'vscode-languageserver/node';
 import Fix from './fix-builder.ts';
 import type LintServer from './server.ts';
@@ -6,9 +5,9 @@ import type {DocumentFix} from './types.ts';
 
 /**
  * Builds standard LSP edits from the fixes cached for an open document.
- * Non-overlapping fixes can be returned directly; overlapping fixes require
- * a second XO pass on a copy so formatting never mutates the synchronized
- * document or writes files before the editor accepts the edits.
+ * Non-overlapping fixes can be returned directly; whole-document conflicts are
+ * delegated to XO's multi-pass fixer using the original text, then collapsed
+ * into one edit without mutating the synchronized document or writing files.
  */
 async function getDocumentFormatting(
   this: LintServer,
@@ -43,10 +42,12 @@ async function getDocumentFormatting(
   const documentVersion = documentFix.getDocumentVersion();
 
   /**
-	 * We only need to run the second pass lint if the
-	 * document fixes have overlaps. Otherwise, all fixes can be applied.
-	 */
-  if (!documentFix.hasOverlaps) {
+   * Independent edits can be returned directly. Whole-document requests with
+   * conflicts delegate to XO's own multi-pass fixer so its result stays aligned
+   * with the CLI. Range requests remain conservative because a full XO fix pass
+   * could modify text outside the requested range.
+   */
+  if (range !== undefined || !documentFix.hasOverlaps) {
     return {
       documentVersion,
       edits,
@@ -54,24 +55,11 @@ async function getDocumentFormatting(
   }
 
   const originalText = cachedTextDocument.getText();
-
-  // clone the cached document
-  const textDocument = TextDocument.create(
-    cachedTextDocument.uri,
-    cachedTextDocument.languageId,
-    cachedTextDocument.version,
-    originalText,
-  );
-
-  // apply the edits to the copy and get the edits that would be
-  // further needed for all the fixes to work.
-  const editedContent = TextDocument.applyEdits(textDocument, edits);
-
-  const report = await this.getLintResults(textDocument, editedContent, true);
+  const report = await this.getLintResults(cachedTextDocument, originalText, true);
 
   const output = report.results[0]?.output;
-  if (output !== undefined && output !== '' && output !== editedContent) {
-    this.log('Experimental replace triggered');
+  if (output !== undefined && output !== '' && output !== originalText) {
+    this.log('Overlapping fixes resolved through XO fix pass');
     const string0 = originalText;
     const string1 = output;
 
@@ -103,7 +91,7 @@ async function getDocumentFormatting(
 
   return {
     documentVersion,
-    edits: documentFix.getTextEdits(),
+    edits,
   };
 }
 

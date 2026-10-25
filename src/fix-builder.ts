@@ -8,6 +8,7 @@ class Fix {
    * The overlap filter assumes edits are ordered by their start offsets before
    * calling this predicate.
    */
+
   static overlaps(lastEdit: XoFix, newEdit: XoFix) {
     return Boolean(lastEdit) && lastEdit.edit.range[1] > newEdit.edit.range[0];
   }
@@ -61,10 +62,11 @@ class Fix {
   }
 
   /**
-	 * getAllSorted
-	 *
-	 * gets all the edits sorted by location in an array
-	 */
+   * Selects fixes relevant to the requested range and orders them by their
+   * original source spans. Matching ESLint's start-then-end ordering keeps
+   * conflict resolution deterministic and places insertions before replacements
+   * that begin at the same offset, as required when both enter one LSP edit batch.
+   */
   getAllSorted() {
     const result = [];
 
@@ -92,31 +94,17 @@ class Fix {
     }
 
     return result.toSorted((a, b) => {
-      const d = a.edit.range[0] - b.edit.range[0];
-      if (d !== 0) {
-        return d;
-      }
-
-      const aLength = a.edit.range[1] - a.edit.range[0];
-      const bLength = b.edit.range[1] - b.edit.range[0];
-      if (aLength !== bLength) {
-        return 0;
-      }
-
-      if (aLength === 0) {
-        return -1;
-      }
-
-      return bLength === 0 ? 1 : aLength - bLength;
+      const startDifference = a.edit.range[0] - b.edit.range[0];
+      return startDifference === 0 ? a.edit.range[1] - b.edit.range[1] : startDifference;
     });
   }
 
   /**
-	 * getOverlapFree
-	 *
-	 * returns the sorted results in an array
-	 * with all illegal overlapping results filtered out
-	 */
+   * Produces a batch of edits that can be applied together to the original
+   * document. Conflicting candidates are withheld for the caller's second XO
+   * pass, and `hasOverlaps` records that the returned batch is incomplete rather
+   * than incorrectly treating an ordinary second edit as evidence of overlap.
+   */
   getOverlapFree() {
     const sorted = this.getAllSorted();
     if (sorted.length <= 1) {
@@ -129,10 +117,10 @@ class Fix {
     for (let i = 1; i < sorted.length; i++) {
       const current = sorted[i]!;
       if (Fix.overlaps(last, current) || Fix.sameRange(last, current)) {
+        this.hasOverlaps = true;
         continue;
       }
 
-      this.hasOverlaps = true;
       result.push(current);
       last = current;
     }

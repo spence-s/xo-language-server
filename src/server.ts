@@ -9,6 +9,7 @@ import {
   TextDocumentSyncKind,
   ResponseError,
   LSPErrorCodes,
+  ErrorCodes,
   CodeActionKind,
   type TextEdit,
   type Connection,
@@ -93,6 +94,12 @@ class LintServer {
    */
   initializeParams?: InitializeParams;
 
+  /**
+   * Normal document work is permitted only after the client confirms that it
+   * received the initialize response with the initialized notification.
+   */
+  isInitialized = false;
+
   readonly statusErrors = new Map<string, string>();
 
   /**
@@ -156,6 +163,7 @@ class LintServer {
 		 * setup connection lifecycle listeners
 		 */
     this.connection.onInitialize(this.handleInitialize);
+    this.connection.onInitialized(this.handleInitialized);
     this.connection.onShutdown(this.handleShutdown);
     this.connection.onExit(this.exit);
 
@@ -190,13 +198,14 @@ class LintServer {
   /**
 	 * listen
 	 *
-	 * Start the language server connection and document event listeners
+	 * Start the language server connection and document event listeners. Startup
+	 * logging waits for initialized because outbound notifications are restricted
+	 * before the initialize request has completed.
 	 */
   listen() {
     this.connection.listen();
     // Listen for text document create, change
     this.documents.listen(this.connection);
-    this.logger.info(`XO Language Server Starting in Node ${process.version}(with logger)`);
   }
 
   /**
@@ -256,11 +265,31 @@ class LintServer {
   }
 
   /**
+   * Completes the client handshake without queueing work or replaying premature
+   * notifications. An initialized notification before initialize cannot enable
+   * document processing, and duplicates have no additional side effects.
+   */
+  handleInitialized() {
+    if (this.initializeParams === undefined || this.isInitialized) {
+      return;
+    }
+
+    this.isInitialized = true;
+    this.logger.info(`XO Language Server Starting in Node ${process.version}(with logger)`);
+  }
+
+  /**
 	 * Invalidates editor settings and resolved XO modules before relinting every
 	 * open document. In particular, `xo.path` can select a different module, so
 	 * retaining the old module cache across a settings notification is unsafe.
+	 * Notifications received before the handshake completes have no side effects.
 	 */
   async handleDidChangeConfiguration(parameters: ChangeConfigurationParameters) {
+    // Drop premature notifications before configuration, queue, or protocol side effects.
+    if (!this.isInitialized) {
+      return;
+    }
+
     this.configurationCache.clear();
     this.xoCache.clear();
     this.documentFixCache.clear();
@@ -272,10 +301,16 @@ class LintServer {
 	 * Preserves the existing optional textDocument/xo/allFixes extension.
 	 * Requests share the lint queue so cached edits correspond to the latest
 	 * processed document; standard source.fixAll.xo remains editor-independent.
+	 * Premature requests fail before queueing rather than waiting for readiness.
 	 */
   async handleAllFixesRequest(parameters: {
     textDocument: TextDocumentIdentifier;
   }): Promise<DocumentFix | void> {
+    // Reject on receipt rather than allowing queued work to cross the handshake.
+    if (!this.isInitialized) {
+      throw new ResponseError(ErrorCodes.ServerNotInitialized, 'Waiting for initialized notification');
+    }
+
     return new Promise((resolve, reject) => {
       this.queue.push(done => {
         void (async () => {
@@ -303,12 +338,18 @@ class LintServer {
   /**
 	 * Serializes formatting behind pending lint work and checks the cached version.
 	 * Closed documents and disabled formatters return an empty batch rather than
-	 * leaving an editor waiting for a response.
+	 * leaving an editor waiting for a response. Requests before initialized fail
+	 * immediately without querying configuration or entering the lint queue.
 	 */
   async handleDocumentFormattingRequest(
     parameters: DocumentFormattingParams | DocumentRangeFormattingParams,
     token: CancellationToken,
   ): Promise<TextEdit[]> {
+    // Reject on receipt rather than allowing queued work to cross the handshake.
+    if (!this.isInitialized) {
+      throw new ResponseError(ErrorCodes.ServerNotInitialized, 'Waiting for initialized notification');
+    }
+
     return new Promise((resolve, reject) => {
       const documentFormattingRequestHandler = async () => {
         try {
@@ -372,12 +413,18 @@ class LintServer {
 	 *
 	 * Handle LSP code action requests
 	 * that happen at the time of an error/warning hover
-	 * or code action menu request
+	 * or code action menu request. The client handshake must be complete before
+	 * configuration lookup or queueing, including actions that can run XO fixing.
 	 */
   async handleCodeActionRequest(
     parameters: CodeActionParams,
     token?: CancellationToken,
   ): Promise<CodeAction[] | undefined> {
+    // Reject on receipt rather than allowing queued work to cross the handshake.
+    if (!this.isInitialized) {
+      throw new ResponseError(ErrorCodes.ServerNotInitialized, 'Waiting for initialized notification');
+    }
+
     return new Promise<CodeAction[] | undefined>((resolve, reject) => {
       const codeActionRequestHandler = async () => {
         try {
@@ -456,10 +503,16 @@ class LintServer {
 
   /**
 	 * Handle documents.onDidChangeContent
-	 * queues document content linting
+	 * queues document content linting. Premature events are discarded before
+	 * configuration lookup, not deferred for replay after initialized.
 	 * @param event - The document change event whose current contents should be linted.
 	 */
   handleDocumentsOnDidChangeContent(event: TextDocumentChangeEvent<TextDocument>) {
+    // Drop premature notifications before configuration, queue, or protocol side effects.
+    if (!this.isInitialized) {
+      return;
+    }
+
     const onDidChangeContentHandler = async () => {
       try {
         if (event.document.version !== this.documents.get(event.document.uri)?.version) {
@@ -491,9 +544,15 @@ class LintServer {
   /**
 	 * Handle documents.onDidClose
 	 * Clears the diagnostics when document is closed and
-	 * cleans up cached folders that no longer have open documents
+	 * cleans up cached folders that no longer have open documents. Before the
+	 * handshake completes, close events must not publish even empty diagnostics.
 	 */
   async handleDocumentsOnDidClose(event: TextDocumentChangeEvent<TextDocument>): Promise<void> {
+    // Drop premature notifications before configuration, queue, or protocol side effects.
+    if (!this.isInitialized) {
+      return;
+    }
+
     const folders = new Set(
       [...this.documents.all()].map(document => path.dirname(document.uri)),
     );

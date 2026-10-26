@@ -182,6 +182,7 @@ for (const transport of ['stdio-basic', 'stdio', 'node-ipc', 'socket', 'socket-e
     t.assert.deepStrictEqual(initialized.capabilities.codeActionProvider, {
       codeActionKinds: ['quickfix', 'source.fixAll', 'source.fixAll.xo'],
     });
+
     await connection.sendNotification('initialized', {});
 
     const diagnosticsPromise = new Promise<PublishDiagnosticsParams>(resolve => {
@@ -295,4 +296,76 @@ void test('CLI delegates client-process monitoring to the library', {timeout: 10
   const [code, signal] = await exited;
   t.assert.strictEqual(code, 1);
   t.assert.strictEqual(signal, null);
+});
+
+/**
+ * Exercises the handshake over stdio, including messages before initialize and
+ * between initialize and initialized. Request responses serve as ordering
+ * barriers, proving that premature notifications have no outbound side effects
+ * without relying on sleeps or editor-specific startup behavior.
+ */
+void test('stdio CLI rejects document work until initialized', {timeout: 10_000}, async (t: TestContext) => {
+  const child = spawn(process.execPath, [cli, '--stdio'], {stdio: ['pipe', 'pipe', 'pipe']});
+  const connection = createProtocolConnection(child.stdout, child.stdin);
+  t.after(() => {
+    connection.dispose();
+    child.kill();
+  });
+  let diagnostics = 0;
+  let configurationRequests = 0;
+  connection.onNotification('textDocument/publishDiagnostics', () => {
+    diagnostics++;
+  });
+  connection.onRequest('workspace/configuration', () => {
+    configurationRequests++;
+    return [];
+  });
+  connection.listen();
+  const uri = 'file:///premature.js';
+
+  // The two fixed phases must run serially: the first has no initialize request,
+  // and the second has negotiated capabilities but no initialized notification.
+  /* eslint-disable no-await-in-loop, node-test/no-conditional-assertion -- Both fixed handshake phases must execute in order. */
+  for (const hasInitializeResponse of [false, true]) {
+    if (hasInitializeResponse) {
+      await connection.sendRequest('initialize', {
+        processId: process.pid,
+        rootUri: null,
+        capabilities: {workspace: {configuration: true}},
+      });
+    }
+
+    await connection.sendNotification('textDocument/didOpen', {
+      textDocument: {
+        uri, languageId: 'javascript', version: 1, text: 'const x = 1;',
+      },
+    });
+    await connection.sendNotification('workspace/didChangeConfiguration', {settings: {}});
+    await connection.sendNotification('textDocument/didClose', {textDocument: {uri}});
+    for (const method of ['textDocument/formatting', 'textDocument/rangeFormatting', 'textDocument/codeAction', 'textDocument/xo/allFixes']) {
+      await t.assert.rejects(connection.sendRequest(method, {
+        textDocument: {uri},
+        options: {tabSize: 2, insertSpaces: true},
+        range: {start: {line: 0, character: 0}, end: {line: 0, character: 1}},
+        context: {diagnostics: []},
+      }), {code: -32_002});
+    }
+
+    t.assert.strictEqual(diagnostics, 0);
+    t.assert.strictEqual(configurationRequests, 0);
+  }
+  /* eslint-enable no-await-in-loop, node-test/no-conditional-assertion */
+
+  await connection.sendNotification('initialized', {});
+  const edits = await connection.sendRequest('textDocument/formatting', {
+    textDocument: {uri}, options: {tabSize: 2, insertSpaces: true},
+  });
+  t.assert.deepStrictEqual(edits, []);
+  t.assert.strictEqual(diagnostics, 0);
+  t.assert.strictEqual(configurationRequests, 0);
+  await connection.sendRequest('shutdown');
+  const exited = once(child, 'exit') as Promise<[number | undefined, NodeJS.Signals | undefined]>;
+  await connection.sendNotification('exit');
+  const [code] = await exited;
+  t.assert.strictEqual(code, 0);
 });

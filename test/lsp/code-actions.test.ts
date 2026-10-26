@@ -54,8 +54,10 @@ void describe('Server code actions', () => {
 	 * Gives each test fresh context-owned mocks while reusing the suite's LSP
 	 * connection, which avoids accumulating stream listeners between tests.
 	 */
-  beforeEach(context => {
+  beforeEach(async context => {
     const t = context as TestContext;
+    await server.handleInitialize({processId: null, rootUri: null, capabilities: {}});
+    server.handleInitialized();
     t.mock.method(server.logger, 'info', noop);
     t.mock.method(server, 'getDocumentFormatting');
     t.mock.method(server, 'getDocumentConfig', async () => ({enable: true}));

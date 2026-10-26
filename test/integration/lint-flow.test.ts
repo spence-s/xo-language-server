@@ -52,6 +52,8 @@ void describe('Server lint flow', () => {
     documents.all = documents.values;
 
     const server = new Server();
+    await server.handleInitialize({processId: null, rootUri: null, capabilities: {}});
+    server.handleInitialized();
     Object.defineProperty(server, 'documents', {value: documents});
     server.configurationCache.set(uri, {
       enable: true,
@@ -126,6 +128,8 @@ void describe('Server lint flow', () => {
    */
   void test('XO resolution preserves the tracer receiver', async (t: TestContext) => {
     const server = new Server();
+    await server.handleInitialize({processId: null, rootUri: null, capabilities: {}});
+    server.handleInitialized();
     const root = process.cwd();
     const document = TextDocument.create(URI.file(path.join(root, 'example.js')).toString(), 'javascript', 1, '');
     t.mock.method(server, 'getDocumentFolder', async () => ({uri: URI.file(root).toString()}));

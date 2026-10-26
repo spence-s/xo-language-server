@@ -1,6 +1,7 @@
 import process from 'node:process';
 import {describe, test, type TestContext} from 'node:test';
 import {TextDocumentSyncKind, type ClientCapabilities, type InitializeParams} from 'vscode-languageserver';
+import {TextDocument} from 'vscode-languageserver-textdocument';
 import Server from '../../src/server.ts';
 
 // Server construction deliberately follows the production argv transport path.
@@ -118,4 +119,44 @@ void describe('Server.handleInitialize', () => {
       t.assert.strictEqual(capabilities.positionEncoding ?? 'utf-16', 'utf-16');
     });
   }
+});
+
+/**
+ * Protects direct server callers as well as transport dispatch. Premature work
+ * must not mutate caches, query client configuration, or be replayed when the
+ * handshake completes; only a valid initialized notification enables linting.
+ */
+void test('document work waits for the initialized notification', async (t: TestContext) => {
+  const server = new Server();
+  t.after(() => {
+    server.queue.end();
+    server.connection.dispose();
+  });
+  const configuration = t.mock.method(server, 'getDocumentConfig');
+  const diagnostics = t.mock.method(server.connection, 'sendDiagnostics');
+  const queued = t.mock.method(server.queue, 'push');
+  const document = TextDocument.create('file:///example.js', 'javascript', 1, 'const x = 1;');
+  server.configurationCache.set(document.uri, {enable: true});
+
+  t.assert.strictEqual(server.isInitialized, false);
+  server.handleInitialized();
+  t.assert.strictEqual(server.isInitialized, false);
+  await server.handleInitialize({processId: null, rootUri: null, capabilities: {}});
+  t.assert.strictEqual(server.isInitialized, false);
+
+  await server.lintDocument(document);
+  await server.lintDocuments([document]);
+  server.handleDocumentsOnDidChangeContent({document});
+  await server.handleDidChangeConfiguration({settings: {}});
+  await server.handleDocumentsOnDidClose({document});
+  t.assert.strictEqual(configuration.mock.callCount(), 0);
+  t.assert.strictEqual(diagnostics.mock.callCount(), 0);
+  t.assert.strictEqual(queued.mock.callCount(), 0);
+  t.assert.strictEqual(server.configurationCache.get(document.uri)?.enable, true);
+
+  server.handleInitialized();
+  server.handleInitialized();
+  t.assert.strictEqual(server.isInitialized, true);
+  t.assert.strictEqual(queued.mock.callCount(), 0);
+  t.assert.strictEqual(configuration.mock.callCount(), 0);
 });

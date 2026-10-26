@@ -8,10 +8,15 @@ import type LintServer from './server.ts';
  * Lints one current document and replaces its diagnostics and cached code
  * actions as one logical operation. Caches are invalidated before XO runs so a
  * failed configuration reload cannot leave fixes from the previous rule set;
- * failures also clear diagnostics rather than presenting stale results as if
+ * Direct callers must complete the client handshake before any lint side effects.
+ * Failures also clear diagnostics rather than presenting stale results as if
  * they came from the new configuration.
  */
 export async function lintDocument(this: LintServer, document: TextDocument): Promise<void> {
+  if (!this.isInitialized) {
+    return;
+  }
+
   try {
     const currentDocument = this.documents.get(document.uri);
 
@@ -128,9 +133,15 @@ export async function lintDocument(this: LintServer, document: TextDocument): Pr
 }
 
 /**
- * helper to lint and sends diagnostics for multiple files
+ * Queues linting for open documents after the client handshake is complete.
+ * Premature calls are discarded rather than replayed when initialized arrives,
+ * so old work cannot leak across the readiness boundary.
  */
 export async function lintDocuments(this: LintServer, documents: TextDocument[]): Promise<void> {
+  if (!this.isInitialized) {
+    return;
+  }
+
   for (const document of documents) {
     const queuedLintDocument = async () => {
       if (document.version !== this.documents.get(document.uri)?.version) {

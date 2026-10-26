@@ -33,6 +33,7 @@ void test('XO failures log errors and publish project status without capability 
     capabilities: {},
     initializationOptions,
   });
+  server.handleInitialized();
   t.after(async () => {
     process.chdir(originalCwd);
     await server.handleShutdown();

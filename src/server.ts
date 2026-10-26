@@ -48,10 +48,6 @@ import type {
   Linter,
 } from './types.ts';
 
-type ChangeConfigurationParameters = {
-  settings: {xo?: XoConfig};
-} & Omit<DidChangeConfigurationParams, 'settings'>;
-
 class LintServer {
   readonly connection: Connection;
   readonly documents: TextDocuments<TextDocument>;
@@ -275,7 +271,7 @@ class LintServer {
     }
 
     this.isInitialized = true;
-    this.logger.info(`XO Language Server Starting in Node ${process.version}(with logger)`);
+    this.logger.info(`XO Language Server Initialize with Node ${process.version}`);
   }
 
   /**
@@ -284,7 +280,7 @@ class LintServer {
 	 * retaining the old module cache across a settings notification is unsafe.
 	 * Notifications received before the handshake completes have no side effects.
 	 */
-  async handleDidChangeConfiguration(parameters: ChangeConfigurationParameters) {
+  async handleDidChangeConfiguration(parameters: DidChangeConfigurationParams) {
     // Drop premature notifications before configuration, queue, or protocol side effects.
     if (!this.isInitialized) {
       return;

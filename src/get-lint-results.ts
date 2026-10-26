@@ -1,5 +1,4 @@
 import process from 'node:process';
-import {inspect} from 'node:util';
 import {URI} from 'vscode-uri';
 import type {TextDocument} from 'vscode-languageserver-textdocument';
 import type LintServer from './server.ts';
@@ -54,7 +53,7 @@ async function getLintResults(
   // so we will just bail out of linting early
   if (folderUri === '') {
     const error = new Error('No valid xo folder could be found for this file. Skipping linting.');
-    this.logger.error(inspect(error));
+    this.logger.error(error);
     return {
       cwd: folderUri,
       results: [],

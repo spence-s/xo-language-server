@@ -52,7 +52,7 @@ class LintServer {
   readonly connection: Connection;
   readonly documents: TextDocuments<TextDocument>;
   readonly queue: Queue;
-  logger: RemoteConsole;
+  logger: Logger;
   getDocumentConfig: typeof getDocumentConfig;
   getDocumentFormatting: typeof getDocumentFormatting;
   getDocumentFolder: typeof getDocumentFolder;

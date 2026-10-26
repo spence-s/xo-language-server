@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import {inspect} from 'node:util';
 import type LintServer from './server.ts';
 
 /**
@@ -27,7 +26,7 @@ export type XoStatusParameters = {
  */
 export function reportStatus(this: LintServer, uri: string, error?: Error): void {
   if (error) {
-    this.logger.error(inspect(error));
+    this.logger.error(error);
   }
 
   const scopeUri = this.foldersCache.get(path.dirname(uri))?.uri ?? uri;
@@ -47,4 +46,3 @@ export function reportStatus(this: LintServer, uri: string, error?: Error): void
     : {scopeUri, state: 'ready'};
   void this.connection.sendNotification(xoStatusNotification, status);
 }
-

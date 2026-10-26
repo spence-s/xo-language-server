@@ -19,10 +19,12 @@ const noop = () => {};
 
 type DocumentSyncTestServer = Omit<
   Server,
-	'lintDocument' | 'documents' | 'connection' | 'log' | 'getDocumentConfig'
+	'lintDocument' | 'documents' | 'connection' | 'logger' | 'getDocumentConfig'
 > & {
   lintDocument: Mock<Server['lintDocument']>;
-  log: Mock<Server['log']>;
+  logger: Omit<Server['logger'], 'info'> & {
+    info: Mock<Server['logger']['info']>;
+  };
   documents: Map<string, TextDocument> & {all?: typeof Map.prototype.values};
   getDocumentConfig: Mock<Server['getDocumentConfig']>;
   connection: Omit<Connection, 'sendDiagnostics'> & {
@@ -41,7 +43,6 @@ void describe('Server documents syncing', () => {
   const server: DocumentSyncTestServer = new Server();
   Object.defineProperties(server, {
     documents: {value: documents},
-    log: {value: noop, writable: true},
   });
 
   /**
@@ -50,7 +51,7 @@ void describe('Server documents syncing', () => {
 	 */
   beforeEach(context => {
     const t = context as TestContext;
-    t.mock.method(server, 'log', noop);
+    t.mock.method(server.logger, 'info', noop);
     t.mock.method(server, 'lintDocument', noop);
     t.mock.method(server, 'getDocumentConfig', async () => ({enable: true}));
     t.mock.method(server.connection, 'sendDiagnostics', noop);
@@ -94,6 +95,10 @@ void describe('Server documents syncing', () => {
     t.assert.strictEqual(server.lintDocument.mock.callCount(), 0);
   });
 
+  /**
+   * Verify excluded dependencies are skipped and reported through the remote
+   * logger rather than the removed server-level logging method.
+   */
   void test('Server.handleDocumentsOnDidChangeContent does not lint document if document is in node_modules and logs message', async (t: TestContext) => {
     server.handleDocumentsOnDidChangeContent({
       document: TextDocument.create('uri/node_modules', 'javascript', 1, 'content'),
@@ -103,8 +108,8 @@ void describe('Server documents syncing', () => {
         resolve(undefined);
       }, {once: true});
     });
-    t.assert.strictEqual(server.log.mock.callCount(), 1);
-    t.assert.strictEqual(server.log.mock.calls[0]?.arguments[0], 'skipping node_modules file');
+    t.assert.strictEqual(server.logger.info.mock.callCount(), 1);
+    t.assert.strictEqual(server.logger.info.mock.calls[0]?.arguments[0], 'skipping node_modules file');
     t.assert.strictEqual(server.lintDocument.mock.callCount(), 0);
   });
 

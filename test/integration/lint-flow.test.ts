@@ -58,8 +58,8 @@ void describe('Server lint flow', () => {
       format: {enable: true},
       path: path.join(originalWorkingDirectory, 'node_modules/xo/dist/index.js'),
     });
-    t.mock.method(server, 'log', noop);
-    t.mock.method(server, 'logError', noop);
+    t.mock.method(server.logger, 'info', noop);
+    t.mock.method(server.logger, 'error', noop);
     const sendDiagnostics = t.mock.method(server.connection, 'sendDiagnostics', noop);
 
     /**
@@ -130,7 +130,7 @@ void describe('Server lint flow', () => {
     const document = TextDocument.create(URI.file(path.join(root, 'example.js')).toString(), 'javascript', 1, '');
     t.mock.method(server, 'getDocumentFolder', async () => ({uri: URI.file(root).toString()}));
     t.mock.method(server, 'getDocumentConfig', async () => ({}));
-    t.mock.method(server, 'log', noop);
+    t.mock.method(server.logger, 'info', noop);
     const resolver = t.mock.method(Files, 'resolve', async (_name: string, _nodePath: string | undefined, _cwd: string, tracer?: (message: string) => void) => {
       tracer?.('Resolving XO');
       return path.join(root, 'node_modules/xo/dist/index.js');

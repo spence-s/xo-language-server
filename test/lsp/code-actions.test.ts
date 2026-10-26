@@ -31,8 +31,7 @@ process.argv.push('--stdio');
 // eslint-disable-next-line @typescript-eslint/no-empty-function
 const noop = () => {};
 
-type CodeActionTestServer = Omit<Server, 'documents' | 'log'> & {
-  log: Mock<Server['log']>;
+type CodeActionTestServer = Omit<Server, 'documents'> & {
   getDocumentFormatting: Mock<Server['getDocumentFormatting']>;
   documents: Map<string, TextDocument> & {all?: typeof Map.prototype.values};
   getDocumentConfig: Mock<Server['getDocumentConfig']>;
@@ -49,7 +48,6 @@ void describe('Server code actions', () => {
   const server: CodeActionTestServer = new Server();
   Object.defineProperties(server, {
     documents: {value: documents},
-    log: {value: noop, writable: true},
   });
 
   /**
@@ -58,7 +56,7 @@ void describe('Server code actions', () => {
 	 */
   beforeEach(context => {
     const t = context as TestContext;
-    t.mock.method(server, 'log', noop);
+    t.mock.method(server.logger, 'info', noop);
     t.mock.method(server, 'getDocumentFormatting');
     t.mock.method(server, 'getDocumentConfig', async () => ({enable: true}));
   });

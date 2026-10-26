@@ -49,7 +49,7 @@ void test('XO failures log errors and publish project status without capability 
   const logs = t.mock.method(server.connection.console, 'error', () => undefined);
   const popups = t.mock.method(server.connection.window, 'showErrorMessage', async () => undefined);
   const diagnostics = t.mock.method(server.connection, 'sendDiagnostics', async () => undefined);
-  t.mock.method(server, 'log', () => undefined);
+  t.mock.method(server.logger, 'info', () => undefined);
 
   // Status is sent without experimental capability negotiation.
   await server.lintDocument(document);

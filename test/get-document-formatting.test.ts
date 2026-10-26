@@ -35,7 +35,7 @@ void describe('getDocumentFormatting', () => {
         ['second', createFix(3, 4, 'D')],
       ])]]),
       getLintResults,
-      log: t.mock.fn(),
+      logger: {warn: t.mock.fn()},
     } as unknown as LintServer;
 
     const result = await getDocumentFormatting.call(server, uri);
@@ -70,7 +70,7 @@ void describe('getDocumentFormatting', () => {
         ['second', createFix(2, 4, 'Y')],
       ])]]),
       getLintResults,
-      log: t.mock.fn(),
+      logger: {warn: t.mock.fn()},
     } as unknown as LintServer;
 
     const result = await getDocumentFormatting.call(server, uri);
@@ -105,7 +105,7 @@ void describe('getDocumentFormatting', () => {
         ['second', createFix(2, 4, 'Y')],
       ])]]),
       getLintResults,
-      log: t.mock.fn(),
+      logger: {warn: t.mock.fn()},
     } as unknown as LintServer;
 
     const result = await getDocumentFormatting.call(server, uri);
@@ -131,7 +131,7 @@ void describe('getDocumentFormatting', () => {
         ['second', createFix(2, 4, 'Y')],
       ])]]),
       getLintResults,
-      log: t.mock.fn(),
+      logger: {warn: t.mock.fn()},
     } as unknown as LintServer;
 
     const result = await getDocumentFormatting.call(

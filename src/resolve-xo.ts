@@ -40,7 +40,7 @@ async function resolveXo(this: LintServer, document: TextDocument): Promise<Reso
     throw new TypeError('The XO library doesn\'t export a lintText method.');
   }
 
-  this.log(
+  this.logger.info(
     `XO Library ${version} Loaded\nResolved in Workspace ${folderPath}\nCached for Folder ${uriToPath(xoCacheKey)}`,
   );
 

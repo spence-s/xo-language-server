@@ -1,5 +1,6 @@
 import * as process from 'node:process';
 import * as path from 'node:path';
+import {inspect} from 'node:util';
 import {
   type CodeAction,
   createConnection,
@@ -24,14 +25,19 @@ import {
 import {TextDocument} from 'vscode-languageserver-textdocument';
 import autoBind from 'auto-bind';
 import Queue from 'queue';
-import type {ClientCapabilities, CodeActionParams, ServerCapabilities} from 'vscode-languageserver';
+import type {
+  ClientCapabilities,
+  CodeActionParams,
+  RemoteConsole,
+  ServerCapabilities,
+} from 'vscode-languageserver';
 import {QuickFixCodeActionsBuilder} from './code-actions-builder.ts';
 import getDocumentConfig from './get-document-config.ts';
 import getDocumentFormatting from './get-document-formatting.ts';
 import getDocumentFolder from './get-document-folder.ts';
 import getLintResults from './get-lint-results.ts';
 import {lintDocument, lintDocuments} from './lint-document.ts';
-import {log, logError} from './logger.ts';
+import {Logger} from './logger.ts';
 import resolveXo from './resolve-xo.ts';
 import {xoStatusNotification, type XoStatusParameters} from './status.ts';
 import type {
@@ -50,8 +56,7 @@ class LintServer {
   readonly connection: Connection;
   readonly documents: TextDocuments<TextDocument>;
   readonly queue: Queue;
-  log: typeof log;
-  logError: typeof logError;
+  logger: RemoteConsole;
   getDocumentConfig: typeof getDocumentConfig;
   getDocumentFormatting: typeof getDocumentFormatting;
   getDocumentFolder: typeof getDocumentFolder;
@@ -113,9 +118,6 @@ class LintServer {
 
     this.resolveXo = resolveXo.bind(this);
 
-    this.log = log.bind(this);
-    this.logError = logError.bind(this);
-
     /**
 		 * Bind all methods
 		 */
@@ -125,6 +127,11 @@ class LintServer {
 		 * Connection
 		 */
     this.connection = createConnection(ProposedFeatures.all);
+
+    /**
+     * Logger
+     */
+    this.logger = new Logger(this.connection);
 
     /**
 		 * Documents
@@ -187,7 +194,7 @@ class LintServer {
     this.connection.listen();
     // Listen for text document create, change
     this.documents.listen(this.connection);
-    this.log(`XO Language Server Starting in Node ${process.version}`);
+    this.logger.info(`XO Language Server Starting in Node ${process.version}(with logger)`);
   }
 
   /**
@@ -255,7 +262,7 @@ class LintServer {
    */
   reportStatus(uri: string, error?: Error): void {
     if (error) {
-      this.logError(error);
+      this.logger.error(inspect(error));
     }
 
     const scopeUri = this.foldersCache.get(path.dirname(uri))?.uri ?? uri;
@@ -488,7 +495,7 @@ class LintServer {
         }
 
         if (event.document.uri.includes('node_modules')) {
-          this.log('skipping node_modules file');
+          this.logger.info('skipping node_modules file');
           return;
         }
 
@@ -543,7 +550,7 @@ class LintServer {
 	 * clears them and reopens documents after the replacement server starts.
 	 */
   async handleShutdown() {
-    this.log('XO Server received shutdown request');
+    this.logger.info('XO Server received shutdown request');
     this.hasReceivedShutdownRequest = true;
     this.queue.end();
   }
@@ -556,11 +563,11 @@ class LintServer {
 	 */
   async exit() {
     if (this.hasReceivedShutdownRequest) {
-      this.log('XO Server exiting');
+      this.logger.info('XO Server exiting');
       // eslint-disable-next-line unicorn/no-process-exit
       process.exit(0);
     } else {
-      this.log('XO Server exiting with error');
+      this.logger.info('XO Server exiting with error');
       // LSP requires a nonzero status when exit arrives without shutdown.
       // eslint-disable-next-line unicorn/no-process-exit
       process.exit(1);

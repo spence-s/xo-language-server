@@ -59,7 +59,7 @@ async function getDocumentFormatting(
 
   const output = report.results[0]?.output;
   if (output !== undefined && output !== '' && output !== originalText) {
-    this.log('Overlapping fixes resolved through XO fix pass');
+    this.logger.warn('Overlapping fixes resolved through XO fix pass');
     const string0 = originalText;
     const string1 = output;
 

@@ -5,25 +5,15 @@ import * as utils from './utils.ts';
 import type LintServer from './server.ts';
 
 /**
- * Lints one current document and replaces its diagnostics and cached code
+ * Lints the document supplied by the server handler and replaces its diagnostics and cached code
  * actions as one logical operation. Caches are invalidated before XO runs so a
- * failed configuration reload cannot leave fixes from the previous rule set;
- * Direct callers must complete the client handshake before any lint side effects.
+ * failed configuration reload cannot leave fixes from the previous rule set.
+ * The server handler owns initialization checks and document snapshots.
  * Failures also clear diagnostics rather than presenting stale results as if
  * they came from the new configuration.
  */
 export async function lintDocument(this: LintServer, document: TextDocument): Promise<void> {
-  if (!this.isInitialized) {
-    return;
-  }
-
   try {
-    const currentDocument = this.documents.get(document.uri);
-
-    if (document.version !== currentDocument?.version) {
-      return;
-    }
-
     const {overrideSeverity, enable} = await this.getDocumentConfig(document);
 
     // Clean previously computed code actions before loading the potentially changed config.
@@ -133,28 +123,11 @@ export async function lintDocument(this: LintServer, document: TextDocument): Pr
 }
 
 /**
- * Queues linting for open documents after the client handshake is complete.
- * Premature calls are discarded rather than replayed when initialized arrives,
- * so old work cannot leak across the readiness boundary.
+ * Routes bulk relinting through the server's change handler so configuration
+ * changes use the same snapshot and queue handling as document notifications.
  */
 export async function lintDocuments(this: LintServer, documents: TextDocument[]): Promise<void> {
-  if (!this.isInitialized) {
-    return;
-  }
-
   for (const document of documents) {
-    const queuedLintDocument = async () => {
-      if (document.version !== this.documents.get(document.uri)?.version) {
-        return;
-      }
-
-      await this.lintDocument(document);
-    };
-
-    this.queue.push(done => {
-      void queuedLintDocument().finally(() => {
-        done?.();
-      });
-    });
+    this.handleDocumentsOnDidChangeContent({document});
   }
 }

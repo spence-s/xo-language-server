@@ -496,6 +496,8 @@ class LintServer {
 	 * Handle documents.onDidChangeContent
 	 * queues document content linting. Premature events are discarded before
 	 * configuration lookup, not deferred for replay after initialized.
+	 * Capture each notification before queueing because synchronization mutates
+	 * the live document even while an earlier queued lint is awaiting XO.
 	 * @param event - The document change event whose current contents should be linted.
 	 */
   handleDocumentsOnDidChangeContent(event: TextDocumentChangeEvent<TextDocument>) {
@@ -504,24 +506,28 @@ class LintServer {
       return;
     }
 
+    const openDocument = event.document;
+    // Keep the notification's text and version together throughout asynchronous linting.
+    const documentSnapshot = TextDocument.create(openDocument.uri, openDocument.languageId, openDocument.version, openDocument.getText());
+
     const onDidChangeContentHandler = async () => {
       try {
-        if (event.document.version !== this.documents.get(event.document.uri)?.version) {
+        if (this.documents.get(documentSnapshot.uri) !== openDocument || documentSnapshot.version !== openDocument.version) {
           return;
         }
 
-        if (event.document.uri.includes('node_modules')) {
+        if (documentSnapshot.uri.includes('node_modules')) {
           this.logger.info('skipping node_modules file');
           return;
         }
 
-        const config = await this.getDocumentConfig(event.document);
+        const config = await this.getDocumentConfig(documentSnapshot);
         const {default: debounce} = await import('p-debounce');
 
         const debouncedFunc = debounce(this.lintDocument, config.debounce ?? 0).bind(this);
-        await debouncedFunc(event.document);
+        await debouncedFunc(documentSnapshot);
       } catch (error: unknown) {
-        this.reportStatus(event.document.uri, error instanceof Error ? error : new Error(String(error)));
+        this.reportStatus(documentSnapshot.uri, error instanceof Error ? error : new Error(String(error)));
       }
     };
 

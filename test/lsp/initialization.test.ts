@@ -119,7 +119,7 @@ void describe('Server.handleInitialize', () => {
 });
 
 /**
- * Protects direct server callers as well as transport dispatch. Premature work
+ * Protects the server entry points that schedule linting. Premature work
  * must not mutate caches, query client configuration, or be replayed when the
  * handshake completes; only a valid initialized notification enables linting.
  */
@@ -141,7 +141,6 @@ void test('document work waits for the initialized notification', async (t: Test
   await server.handleInitialize({processId: null, rootUri: null, capabilities: {}});
   t.assert.strictEqual(server.isInitialized, false);
 
-  await server.lintDocument(document);
   await server.lintDocuments([document]);
   server.handleDocumentsOnDidChangeContent({document});
   await server.handleDidChangeConfiguration({settings: {}});

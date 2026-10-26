@@ -74,7 +74,7 @@ void describe('Server documents syncing', () => {
 
   void test('Server.handleDocumentsOnDidChangeContent calls lintDocument', async (t: TestContext) => {
     server.handleDocumentsOnDidChangeContent({
-      document: TextDocument.create('uri', 'javascript', 1, 'content'),
+      document: documents.get('uri')!,
     });
     await new Promise(resolve => {
       server.queue.addEventListener('end', () => {
@@ -103,7 +103,7 @@ void describe('Server documents syncing', () => {
    */
   void test('Server.handleDocumentsOnDidChangeContent does not lint document if document is in node_modules and logs message', async (t: TestContext) => {
     server.handleDocumentsOnDidChangeContent({
-      document: TextDocument.create('uri/node_modules', 'javascript', 1, 'content'),
+      document: documents.get('uri/node_modules')!,
     });
     await new Promise(resolve => {
       server.queue.addEventListener('end', () => {
@@ -117,7 +117,7 @@ void describe('Server documents syncing', () => {
 
   void test('Server.handleDocumentsOnDidClose sends empty diagnostics for closed file', async (t: TestContext) => {
     await server.handleDocumentsOnDidClose({
-      document: TextDocument.create('uri', 'javascript', 1, 'content'),
+      document: documents.get('uri')!,
     });
     t.assert.strictEqual(server.connection.sendDiagnostics.mock.callCount(), 1);
     t.assert.deepStrictEqual(server.connection.sendDiagnostics.mock.calls[0]?.arguments[0], {
@@ -129,7 +129,7 @@ void describe('Server documents syncing', () => {
   void test('Server.handleDocumentOnDidChangeContent does not send diagnostics if xo is disabled', async (t: TestContext) => {
     t.mock.method(server, 'getDocumentConfig', async () => ({enable: false}));
     server.handleDocumentsOnDidChangeContent({
-      document: TextDocument.create('uri', 'javascript', 1, 'content'),
+      document: documents.get('uri')!,
     });
     await new Promise(resolve => {
       server.queue.addEventListener('end', () => {

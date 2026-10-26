@@ -216,6 +216,7 @@ class LintServer {
    * retains initialization parameters for later client-aware behavior. Static
    * registration does not require dynamicRegistration support. Code actions need
    * literal support because this server returns edits, not executable commands.
+   * Workspace folders are not advertised because project discovery is per document.
    * Position encoding is omitted deliberately: LSP defaults to UTF-16, matching
    * TextDocument and the edits produced by this server, even for UTF-8 clients.
    */
@@ -232,12 +233,6 @@ class LintServer {
       documentRangeFormattingProvider: true,
       codeActionProvider: false,
     };
-
-    // Build the negotiated capabilities incrementally to keep each condition clear.
-    if (clientCapabilities.workspace?.workspaceFolders) {
-      // Folder discovery is per document; no folder-change subscription is needed.
-      capabilities.workspace = {workspaceFolders: {supported: true}};
-    }
 
     if (clientCapabilities.textDocument?.codeAction?.codeActionLiteralSupport) {
       // valueSet is not a whitelist: clients must gracefully handle unknown kinds,

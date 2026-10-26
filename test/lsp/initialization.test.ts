@@ -35,19 +35,16 @@ void describe('Server.handleInitialize', () => {
 
   for (const workspace of [{}, {configuration: true}, {workspaceFolders: false}, {workspaceFolders: true}]) {
     /**
-     * Workspace configuration and folder support are separate capabilities.
-     * No change notifications are requested because no such handler is installed.
+     * Project discovery uses document paths, not the client's workspace folders.
+     * Configuration support must not cause unused folder support to be advertised.
      */
-    void test(`negotiates workspace folders for ${JSON.stringify(workspace)}`, async (t: TestContext) => {
+    void test(`omits workspace folder support for ${JSON.stringify(workspace)}`, async (t: TestContext) => {
       const {capabilities} = await server.handleInitialize({
         processId: null,
         rootUri: null,
         capabilities: {workspace},
       });
-      t.assert.deepStrictEqual(
-        capabilities.workspace,
-        workspace.workspaceFolders ? {workspaceFolders: {supported: true}} : undefined,
-      );
+      t.assert.strictEqual(capabilities.workspace, undefined);
     });
   }
 

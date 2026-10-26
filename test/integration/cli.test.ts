@@ -74,7 +74,10 @@ for (const transport of ['stdio-basic', 'stdio', 'node-ipc', 'socket', 'socket-e
    * Drives the compiled server through actual LSP messages against a temporary
    * project using real XO. Both client configuration modes must work without
    * VS Code defaults over every library transport, and source fix-all must not require
-   * client diagnostics.
+   * client diagnostics. The client declares literal code-action support because
+   * the server returns edits directly instead of legacy executable commands.
+   * Clients without workspace/configuration use startup options; configuration
+   * notifications invalidate caches but do not replace those startup options.
    * Cleanup always terminates the process and removes the temporary workspace.
    */
   void test(`${transport} CLI lint/fix/format lifecycle (workspace/configuration=${isSupportsConfiguration})`, {timeout: 30_000}, async (t: TestContext) => {
@@ -167,10 +170,18 @@ for (const transport of ['stdio-basic', 'stdio', 'node-ipc', 'socket', 'socket-e
     const initialized = await connection.sendRequest<InitializeResult>('initialize', {
       processId: process.pid,
       rootUri: pathToFileURL(workspace).href,
-      capabilities: {workspace: {configuration: isSupportsConfiguration}},
-      initializationOptions: {xo: {format: {enable: true}}},
+      capabilities: {
+        workspace: {configuration: isSupportsConfiguration},
+        textDocument: {
+          codeAction: {codeActionLiteralSupport: {codeActionKind: {valueSet: ['quickfix', 'source.fixAll']}}},
+        },
+      },
+      initializationOptions: {format: {enable: true}},
     });
     t.assert.strictEqual(initialized.capabilities.documentFormattingProvider, true);
+    t.assert.deepStrictEqual(initialized.capabilities.codeActionProvider, {
+      codeActionKinds: ['quickfix', 'source.fixAll', 'source.fixAll.xo'],
+    });
     await connection.sendNotification('initialized', {});
 
     const diagnosticsPromise = new Promise<PublishDiagnosticsParams>(resolve => {
@@ -215,11 +226,14 @@ for (const transport of ['stdio-basic', 'stdio', 'node-ipc', 'socket', 'socket-e
       settings: {xo: {enable: false}},
     });
     const cleared = await clearedPromise;
-    t.assert.deepStrictEqual(cleared.diagnostics, []);
+    // Without configuration requests, notification payloads do not replace
+    // initializationOptions. Relinting must keep the startup configuration.
+    t.assert.deepStrictEqual(cleared.diagnostics, isSupportsConfiguration ? [] : published.diagnostics);
+
     const disabledEdits = await connection.sendRequest<TextEdit[]>('textDocument/formatting', {
       textDocument: {uri}, options: {tabSize: 2, insertSpaces: true},
     });
-    t.assert.deepStrictEqual(disabledEdits, []);
+    t.assert.deepStrictEqual(disabledEdits, isSupportsConfiguration ? [] : edits);
 
     await connection.sendNotification('textDocument/didClose', {textDocument: {uri}});
     const closedEdits = await connection.sendRequest<TextEdit[]>('textDocument/formatting', {

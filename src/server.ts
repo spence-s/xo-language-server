@@ -24,7 +24,7 @@ import {
 import {TextDocument} from 'vscode-languageserver-textdocument';
 import autoBind from 'auto-bind';
 import Queue from 'queue';
-import type {CodeActionParams} from 'vscode-languageserver';
+import type {ClientCapabilities, CodeActionParams, ServerCapabilities} from 'vscode-languageserver';
 import {QuickFixCodeActionsBuilder} from './code-actions-builder.ts';
 import getDocumentConfig from './get-document-config.ts';
 import getDocumentFormatting from './get-document-formatting.ts';
@@ -80,17 +80,14 @@ class LintServer {
 	*/
   documentSuggestionsCache: Map<string, Map<string, Linter.LintSuggestion[]>>;
   /**
-	* Only show resolution errors one time per session
-	*/
-  hasShownResolutionError: boolean;
-  /**
 	* flag which helps gracefully stopping and shutting down
 	*/
   hasReceivedShutdownRequest?: boolean;
-  // Clients without workspace/configuration still receive useful defaults and
-  // can supply the same xo section through initialization options or settings.
-  supportsConfiguration = false;
-  settings: XoConfig = {};
+  /**
+   * Cache the initialization params so we can properly handle options throughout the program
+   */
+  initializeParams?: InitializeParams;
+
   readonly statusErrors = new Map<string, string>();
 
   /**
@@ -179,11 +176,6 @@ class LintServer {
     this.foldersCache = new Map();
     this.documentFixCache = new Map();
     this.documentSuggestionsCache = new Map();
-
-    /**
-		* Internal state
-		*/
-    this.hasShownResolutionError = false;
   }
 
   /**
@@ -206,37 +198,50 @@ class LintServer {
   }
 
   /**
-	 * Negotiates configuration requests before declaring the server's standard
-	 * LSP features. Editors that omit workspace/configuration must not receive
-	 * unsupported requests; their initialization options provide a fallback.
-	 */
-  async handleInitialize(parameters?: InitializeParams): Promise<InitializeResult> {
-    this.supportsConfiguration = parameters?.capabilities.workspace?.configuration === true;
-    const options = parameters?.initializationOptions as {xo?: XoConfig} | undefined;
-    if (options?.xo && typeof options.xo === 'object' && !Array.isArray(options.xo)) {
-      this.settings = options.xo;
+   * Advertises implemented features using the client's supported LSP shapes and
+   * retains initialization parameters for later client-aware behavior. Static
+   * registration does not require dynamicRegistration support. Code actions need
+   * literal support because this server returns edits, not executable commands.
+   * Position encoding is omitted deliberately: LSP defaults to UTF-16, matching
+   * TextDocument and the edits produced by this server, even for UTF-8 clients.
+   */
+  async handleInitialize(parameters: InitializeParams): Promise<InitializeResult> {
+    const clientCapabilities: ClientCapabilities = parameters.capabilities;
+
+    // base capabilities
+    const capabilities: ServerCapabilities = {
+      textDocumentSync: {
+        openClose: true,
+        change: TextDocumentSyncKind.Incremental,
+      },
+      documentFormattingProvider: true,
+      documentRangeFormattingProvider: true,
+      codeActionProvider: false,
+    };
+
+    // Build the negotiated capabilities incrementally to keep each condition clear.
+    if (clientCapabilities.workspace?.workspaceFolders) {
+      // Folder discovery is per document; no folder-change subscription is needed.
+      capabilities.workspace = {workspaceFolders: {supported: true}};
     }
 
+    if (clientCapabilities.textDocument?.codeAction?.codeActionLiteralSupport) {
+      // valueSet is not a whitelist: clients must gracefully handle unknown kinds,
+      // including the server-specific source.fixAll.xo subtype.
+      capabilities.codeActionProvider = {
+        codeActionKinds: [
+          CodeActionKind.QuickFix,
+          CodeActionKind.SourceFixAll,
+          `${CodeActionKind.SourceFixAll}.xo`,
+        ],
+      };
+    }
+
+    this.initializeParams = parameters;
     return {
-      capabilities: {
-        workspace: {
-          workspaceFolders: {
-            supported: true,
-          },
-        },
-        textDocumentSync: {
-          openClose: true,
-          change: TextDocumentSyncKind.Incremental,
-        },
-        documentFormattingProvider: true,
-        documentRangeFormattingProvider: true,
-        codeActionProvider: {
-          codeActionKinds: [
-            CodeActionKind.QuickFix,
-            CodeActionKind.SourceFixAll,
-            `${CodeActionKind.SourceFixAll}.xo`,
-          ],
-        },
+      capabilities,
+      serverInfo: {
+        name: 'xo-language-server',
       },
     };
   }
@@ -277,9 +282,6 @@ class LintServer {
 	 * retaining the old module cache across a settings notification is unsafe.
 	 */
   async handleDidChangeConfiguration(parameters: ChangeConfigurationParameters) {
-    const settings = parameters.settings?.xo;
-    this.settings = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
-
     this.configurationCache.clear();
     this.xoCache.clear();
     this.documentFixCache.clear();

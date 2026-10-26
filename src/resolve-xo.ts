@@ -33,6 +33,7 @@ async function resolveXo(this: LintServer, document: TextDocument): Promise<Reso
     customPath,
     this.connection.tracer.log.bind(this.connection.tracer),
   );
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
   const {default: xo} = await import(xoUri) as {default: Xo};
 
   if (typeof xo?.lintText !== 'function') {

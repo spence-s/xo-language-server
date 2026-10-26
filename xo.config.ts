@@ -8,6 +8,7 @@ const xoConfig: XoConfigItem[] = [
       'capitalized-comments': 'off',
       '@typescript-eslint/naming-convention': 'off',
       'jsdoc/require-asterisk-prefix': ['error', 'always'],
+      'unicorn/no-immediate-mutation': 'off',
     },
   },
   {
@@ -32,6 +33,13 @@ const xoConfig: XoConfigItem[] = [
           mjs: 'never',
         },
       ],
+    },
+  },
+  {
+    files: ['**/*.{ts,tsx,cts,mts}'],
+    ignores: ['**/*.test.{ts,tsx,cts,mts}'],
+    rules: {
+      '@typescript-eslint/no-unsafe-type-assertion': 'error',
     },
   },
 ];

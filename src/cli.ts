@@ -53,6 +53,7 @@ if (values.version) {
     throw new Error('Cannot find the language server package metadata.');
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
   const {version} = JSON.parse(readFileSync(packagePath, 'utf8')) as {version: string};
   console.log(version);
   process.exit(0);

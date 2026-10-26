@@ -18,12 +18,15 @@ async function getDocumentConfig(
     return cached;
   }
 
-  const response: unknown = this.supportsConfiguration
+  const supportsConfiguration = this.initializeParams?.capabilities.workspace?.configuration;
+
+  const response: unknown = supportsConfiguration
     ? await this.connection.workspace.getConfiguration({
       scopeUri: document.uri,
       section: 'xo',
     })
-    : this.settings;
+    : this.initializeParams?.initializationOptions;
+
   if (response !== undefined && response !== null
     && (typeof response !== 'object' || Array.isArray(response))) {
     throw new TypeError('The xo configuration section must be an object.');

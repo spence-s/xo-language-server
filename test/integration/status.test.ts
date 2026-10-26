@@ -14,11 +14,25 @@ process.argv.push('--stdio');
  * Exercises configuration failure through discovery, XO, diagnostics, and the
  * protocol output boundary. Recovery uses a controlled XO implementation because
  * Node caches failed ESM imports; config hot reload is not part of status support.
+ * Startup options enable formatting and supply validation settings without relying
+ * on mutable settings fields on the server.
  */
 void test('XO failures log errors and publish project status without capability negotiation without popups', async (t: TestContext) => {
   const root = await mkdtemp(path.join(process.cwd(), '.test-status-'));
   const server = new Server();
   const originalCwd = process.cwd();
+  const initializationOptions = {
+    enable: true,
+    format: {enable: true},
+    validate: ['javascript'],
+    path: path.join(originalCwd, 'node_modules/xo/dist/index.js'),
+  };
+  await server.handleInitialize({
+    processId: null,
+    rootUri: null,
+    capabilities: {},
+    initializationOptions,
+  });
   t.after(async () => {
     process.chdir(originalCwd);
     await server.handleShutdown();
@@ -31,7 +45,6 @@ void test('XO failures log errors and publish project status without capability 
   const other = TextDocument.create(URI.file(path.join(root, 'other.js')).toString(), 'javascript', 1, 'const y = 1;');
   const documents = new Map([[document.uri, document], [other.uri, other]]);
   Object.defineProperty(server, 'documents', {value: documents});
-  server.settings = {enable: true, path: path.join(originalCwd, 'node_modules/xo/dist/index.js')};
   const notifications = t.mock.method(server.connection, 'sendNotification', async () => undefined);
   const logs = t.mock.method(server.connection.console, 'error', () => undefined);
   const popups = t.mock.method(server.connection.window, 'showErrorMessage', async () => undefined);
@@ -54,12 +67,12 @@ void test('XO failures log errors and publish project status without capability 
   t.assert.strictEqual(popups.mock.callCount(), 0);
 
   // A skipped document must not clear a project failure.
+  initializationOptions.validate = [];
   server.configurationCache.clear();
-  server.settings.validate = [];
   await server.lintDocument(document);
   t.assert.strictEqual(notifications.mock.callCount(), 1);
+  initializationOptions.validate = ['javascript'];
   server.configurationCache.clear();
-  server.settings.validate = ['javascript'];
 
   const resolve = t.mock.method(server, 'resolveXo', async () => ({
     version: '5.0.0', xo: {
@@ -87,7 +100,6 @@ void test('XO failures log errors and publish project status without capability 
     throw 'unexpected failure'; // eslint-disable-line @typescript-eslint/only-throw-error
   });
   await t.assert.rejects(server.handleAllFixesRequest({textDocument: document}), /unexpected failure/v);
-  server.settings.format = {enable: true};
   server.configurationCache.clear();
   await t.assert.rejects(server.handleDocumentFormattingRequest({textDocument: document, options: {tabSize: 2, insertSpaces: true}}, {isCancellationRequested: false} as never), /unexpected failure/v);
   const count = notifications.mock.callCount();

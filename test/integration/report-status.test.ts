@@ -6,7 +6,7 @@ import {TextDocument} from 'vscode-languageserver-textdocument';
 import {URI} from 'vscode-uri';
 import {ResponseError, LSPErrorCodes} from 'vscode-languageserver/node';
 import Server from '../../src/server.ts';
-import {xoStatusNotification} from '../../src/status.ts';
+import {xoStatusNotification} from '../../src/report-status.ts';
 
 process.argv.push('--stdio');
 

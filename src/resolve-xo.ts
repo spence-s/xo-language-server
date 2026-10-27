@@ -10,9 +10,11 @@ import type LintServer from './server.ts';
  * both from the workspace when needed. The version travels with the module so
  * downstream lint routing can preserve legacy defaults while enabling XO 5's
  * broader file support. Custom entry paths use their nearest `xo` package
- * manifest; paths without one deliberately receive an unknown version.
+ * manifest; paths without one deliberately receive an unknown version. Pending
+ * resolutions cannot refill caches invalidated by newer configuration settings.
  */
 async function resolveXo(this: LintServer, document: TextDocument): Promise<ResolvedXo> {
+  const revision = this.configurationRevision;
   const [{uri: folderUri = ''} = {}, config] = await Promise.all([
     this.getDocumentFolder(document),
     this.getDocumentConfig(document),
@@ -45,7 +47,12 @@ async function resolveXo(this: LintServer, document: TextDocument): Promise<Reso
   );
 
   const resolvedXo = {xo, version};
-  this.xoCache.set(xoCacheKey, resolvedXo);
+  // A notification may have invalidated this lookup while it was awaiting I/O.
+  if (revision === this.configurationRevision) {
+    this.xoCache.set(xoCacheKey, resolvedXo);
+  } else {
+    this.logger.debug(`Discarding obsolete XO module cache fill: ${document.uri} revision ${revision}`);
+  }
 
   return resolvedXo;
 }

@@ -65,12 +65,11 @@ void describe('Server lint flow', () => {
     const sendDiagnostics = t.mock.method(server.connection, 'sendDiagnostics', noop);
 
     /**
-		 * Restores process-wide state and removes the temporary workspace even when
+		 * Removes the temporary workspace and closes the transport even when
 		 * an assertion fails, preventing this integration test from affecting later
 		 * files or leaving generated fixtures in the repository.
 		 */
     t.after(async () => {
-      process.chdir(originalWorkingDirectory);
       await server.handleShutdown();
       server.connection.dispose();
       await rm(workspacePath, {recursive: true, force: true});
@@ -181,4 +180,47 @@ void describe('Server lint flow', () => {
     t.assert.ok(first.results[0]?.messages.every(message => message.ruleId !== 'no-console'));
     t.assert.ok(second.results[0]?.messages.every(message => message.ruleId !== 'no-console'));
   });
+});
+
+/**
+ * Workspace configuration and fixing must depend on explicit XO paths, not the
+ * server's ambient directory, including when two projects lint concurrently.
+ */
+void test('XO linting and fixing use workspace paths without changing process cwd', async (t: TestContext) => {
+  const cwd = process.cwd();
+  const root = await mkdtemp(path.join(cwd, '.test-explicit-cwd-'));
+  const server = new Server();
+  t.after(async () => {
+    await server.handleShutdown();
+    server.connection.dispose();
+    await rm(root, {recursive: true, force: true});
+  });
+  t.mock.method(server.logger, 'info', noop);
+  t.mock.method(server.connection, 'sendNotification', async () => undefined);
+  const chdir = t.mock.method(process, 'chdir', () => {
+    throw new Error('Linting must not change process cwd');
+  });
+  const documents = await Promise.all(['error', 'off'].map(async severity => {
+    const workspace = await mkdtemp(path.join(root, `${severity}-`));
+    const filePath = path.join(workspace, 'example.js');
+    await Promise.all([
+      writeFile(path.join(workspace, 'package.json'), JSON.stringify({type: 'module', devDependencies: {xo: '*'}})),
+      writeFile(path.join(workspace, 'xo.config.mjs'), `export default [{rules: {'no-console': '${severity}', '@stylistic/quotes': ['error', 'single']}}];\n`),
+      writeFile(filePath, 'console.log("test");\n'),
+    ]);
+    const document = TextDocument.create(URI.file(filePath).toString(), 'javascript', 1, 'console.log("test");\n');
+    server.configurationCache.set(document.uri, {enable: true, path: path.join(cwd, 'node_modules/xo/dist/index.js')});
+    return document;
+  }));
+  Object.defineProperty(server, 'documents', {value: new Map(documents.map(document => [document.uri, document]))});
+
+  const reports = await Promise.all(documents.map(async document => server.getLintResults(document)));
+  t.assert.ok(reports[0]!.results[0]!.messages.some(message => message.ruleId === 'no-console'));
+  t.assert.ok(reports[1]!.results[0]!.messages.every(message => message.ruleId !== 'no-console'));
+  const fixed = await server.getLintResults(documents[0]!, undefined, true);
+  // The expected replacement deliberately uses single quotes.
+  // eslint-disable-next-line @stylistic/quotes
+  t.assert.strictEqual(fixed.results[0]!.output, "console.log('test');\n");
+  t.assert.strictEqual(chdir.mock.callCount(), 0);
+  t.assert.strictEqual(process.cwd(), cwd);
 });

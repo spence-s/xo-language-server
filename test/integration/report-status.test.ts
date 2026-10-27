@@ -35,7 +35,6 @@ void test('XO failures log errors and publish project status without capability 
   });
   server.handleInitialized();
   t.after(async () => {
-    process.chdir(originalCwd);
     await server.handleShutdown();
     server.connection.dispose();
     await rm(root, {recursive: true, force: true});
@@ -67,7 +66,10 @@ void test('XO failures log errors and publish project status without capability 
   t.assert.deepStrictEqual(diagnostics.mock.calls.at(-1)?.arguments[0]?.diagnostics, []);
   t.assert.strictEqual(popups.mock.callCount(), 0);
 
-  // A skipped document must not clear a project failure.
+  // Disabled and skipped documents must not clear a project failure.
+  server.configurationCache.set(document.uri, {enable: false});
+  await server.lintDocument(document);
+  t.assert.strictEqual(notifications.mock.callCount(), 1);
   initializationOptions.validate = [];
   server.configurationCache.clear();
   await server.lintDocument(document);
@@ -79,7 +81,7 @@ void test('XO failures log errors and publish project status without capability 
     version: '5.0.0', xo: {
     /**
      * Models a successful XO retry without relying on failed ESM imports being
-     * evicted. The real getLintResults path still owns success and cwd cleanup.
+     * evicted. The real getLintResults path still owns successful execution status.
      */
       async lintText() {
         return {

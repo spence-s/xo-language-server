@@ -96,6 +96,12 @@ class LintServer {
    */
   isInitialized = false;
 
+  /**
+   * Pending configuration/module lookups must not repopulate caches after invalidation.
+   * Track all of them with configuration revisions
+   */
+  configurationRevision = 0;
+
   readonly statusErrors = new Map<string, string>();
 
   /**
@@ -281,6 +287,8 @@ class LintServer {
       return;
     }
 
+    this.configurationRevision++;
+    this.logger.debug(`Configuration changed: invalidating caches (revision ${this.configurationRevision})`);
     this.configurationCache.clear();
     this.xoCache.clear();
     this.documentFixCache.clear();
@@ -293,6 +301,8 @@ class LintServer {
 	 * Requests share the lint queue so cached edits correspond to the latest
 	 * processed document; standard source.fixAll.xo remains editor-independent.
 	 * Premature requests fail before queueing rather than waiting for readiness.
+	 * Receipt-time state prevents queued requests from targeting a newer document.
+	 * Completed edits are withheld if synchronization or configuration changed.
 	 */
   async handleAllFixesRequest(parameters: {
     textDocument: TextDocumentIdentifier;
@@ -302,21 +312,50 @@ class LintServer {
       throw new ResponseError(ErrorCodes.ServerNotInitialized, 'Waiting for initialized notification');
     }
 
+    const document = this.documents.get(parameters.textDocument.uri);
+    const version = document?.version;
+    const revision = this.configurationRevision;
+
     return new Promise((resolve, reject) => {
       this.queue.push(done => {
         void (async () => {
           try {
-            const documentFix = await this.getDocumentFormatting(parameters.textDocument.uri);
+            if (this.documents.get(parameters.textDocument.uri) !== document || document?.version !== version || this.configurationRevision !== revision) {
+              resolve({edits: []});
+              return;
+            }
+
+            const documentFix = await this.getDocumentFormatting(parameters.textDocument.uri, undefined, {document, version, revision});
 
             if (documentFix === undefined) {
               resolve();
               return;
             }
 
+            if (
+              this.documents.get(parameters.textDocument.uri) !== document
+              || document?.version !== version
+              || this.configurationRevision !== revision
+              || (documentFix.edits.length > 0 && documentFix.documentVersion !== version)
+            ) {
+              this.logger.debug(`Discarding obsolete all-fixes response: ${parameters.textDocument.uri} v${version} revision ${revision}`);
+              resolve({edits: []});
+              return;
+            }
+
             resolve(documentFix);
           } catch (error: unknown) {
             const failure = error instanceof Error ? error : new Error(String(error));
-            this.reportStatus(parameters.textDocument.uri, failure);
+            if (
+              document !== undefined
+              && this.documents.get(parameters.textDocument.uri) === document
+              && document.version === version
+              && this.configurationRevision === revision
+              && !(failure instanceof ResponseError)
+            ) {
+              this.reportStatus(parameters.textDocument.uri, failure);
+            }
+
             reject(failure);
           }
         })().finally(() => {
@@ -331,6 +370,7 @@ class LintServer {
 	 * Closed documents and disabled formatters return an empty batch rather than
 	 * leaving an editor waiting for a response. Requests before initialized fail
 	 * immediately without querying configuration or entering the lint queue.
+	 * Receipt-time instance and revision checks reject queued and in-flight races.
 	 */
   async handleDocumentFormattingRequest(
     parameters: DocumentFormattingParams | DocumentRangeFormattingParams,
@@ -341,10 +381,14 @@ class LintServer {
       throw new ResponseError(ErrorCodes.ServerNotInitialized, 'Waiting for initialized notification');
     }
 
+    const cachedTextDocument = this.documents.get(parameters.textDocument.uri);
+    const version = cachedTextDocument?.version;
+    const revision = this.configurationRevision;
+
     return new Promise((resolve, reject) => {
       const documentFormattingRequestHandler = async () => {
         try {
-          if (!this.isDocumentOpen(parameters.textDocument)) {
+          if (cachedTextDocument === undefined) {
             resolve([]);
             return;
           }
@@ -354,11 +398,8 @@ class LintServer {
             return;
           }
 
-          const cachedTextDocument = this.documents.get(parameters.textDocument.uri);
-
-          if (cachedTextDocument === undefined) {
-            resolve([]);
-            return;
+          if (this.documents.get(parameters.textDocument.uri) !== cachedTextDocument || cachedTextDocument.version !== version || this.configurationRevision !== revision) {
+            throw new ResponseError(LSPErrorCodes.ContentModified, 'Document or configuration changed while queued');
           }
 
           const config = await this.getDocumentConfig(parameters.textDocument);
@@ -371,9 +412,16 @@ class LintServer {
           const {edits, documentVersion} = await this.getDocumentFormatting(
             parameters.textDocument.uri,
             'range' in parameters ? parameters.range : undefined,
+            {document: cachedTextDocument, version, revision},
           );
 
-          if (documentVersion !== cachedTextDocument.version) {
+          if (
+            documentVersion !== version
+            || this.configurationRevision !== revision
+            || cachedTextDocument.version !== version
+            || this.documents.get(parameters.textDocument.uri) !== cachedTextDocument
+          ) {
+            this.logger.debug(`Discarding obsolete formatting response: ${parameters.textDocument.uri} v${version} revision ${revision}`);
             throw new ResponseError(
               LSPErrorCodes.ContentModified,
               'Document version mismatch detected',
@@ -383,7 +431,13 @@ class LintServer {
           resolve(edits);
         } catch (error: unknown) {
           const failure = error instanceof Error ? error : new Error(String(error));
-          if (!(failure instanceof ResponseError)) {
+          if (
+            cachedTextDocument !== undefined
+            && this.documents.get(parameters.textDocument.uri) === cachedTextDocument
+            && cachedTextDocument.version === version
+            && this.configurationRevision === revision
+            && !(failure instanceof ResponseError)
+          ) {
             this.reportStatus(parameters.textDocument.uri, failure);
           }
 
@@ -406,6 +460,8 @@ class LintServer {
 	 * that happen at the time of an error/warning hover
 	 * or code action menu request. The client handshake must be complete before
 	 * configuration lookup or queueing, including actions that can run XO fixing.
+	 * Capture state before queueing: incoming diagnostic positions belong to that
+	 * document version, not whichever version exists when the handler executes.
 	 */
   async handleCodeActionRequest(
     parameters: CodeActionParams,
@@ -415,6 +471,10 @@ class LintServer {
     if (!this.isInitialized) {
       throw new ResponseError(ErrorCodes.ServerNotInitialized, 'Waiting for initialized notification');
     }
+
+    const document = this.documents.get(parameters.textDocument.uri);
+    const version = document?.version;
+    const revision = this.configurationRevision;
 
     return new Promise<CodeAction[] | undefined>((resolve, reject) => {
       const codeActionRequestHandler = async () => {
@@ -430,16 +490,19 @@ class LintServer {
             return;
           }
 
-          const document = this.documents.get(parameters.textDocument.uri);
-
           if (!document) {
             resolve(undefined);
             return;
           }
 
+          if (this.documents.get(document.uri) !== document || document.version !== version || this.configurationRevision !== revision) {
+            resolve([]);
+            return;
+          }
+
           const config = await this.getDocumentConfig(document);
 
-          if (!config?.enable) {
+          if (!config.enable) {
             resolve(undefined);
             return;
           }
@@ -450,7 +513,13 @@ class LintServer {
           const isFixAllXo = context.only?.includes(`${CodeActionKind.SourceFixAll}.xo`);
           // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           if (isFixAll || isFixAllXo) {
-            const fixes = await this.getDocumentFormatting(parameters.textDocument.uri);
+            const fixes = await this.getDocumentFormatting(parameters.textDocument.uri, undefined, {document, version, revision});
+            if (fixes.documentVersion !== version) {
+              this.logger.debug(`Discarding stale cached fixes: ${document.uri} v${version}, cached v${fixes.documentVersion}`);
+              resolve([]);
+              return;
+            }
+
             const codeAction: CodeAction = {
               title: 'Fix all XO auto-fixable problems',
               kind: isFixAllXo ? `${CodeActionKind.SourceFixAll}.xo` : CodeActionKind.SourceFixAll,
@@ -473,10 +542,22 @@ class LintServer {
             codeActions.push(...codeActionBuilder.build());
           }
 
+          if (this.documents.get(document.uri) !== document || document.version !== version || this.configurationRevision !== revision) {
+            this.logger.debug(`Discarding obsolete code actions: ${document.uri} v${version} revision ${revision}`);
+            resolve([]);
+            return;
+          }
+
           resolve(codeActions);
         } catch (error: unknown) {
           const failure = error instanceof Error ? error : new Error(String(error));
-          if (!(failure instanceof ResponseError)) {
+          if (
+            document !== undefined
+            && this.documents.get(document.uri) === document
+            && document.version === version
+            && this.configurationRevision === revision
+            && !(failure instanceof ResponseError)
+          ) {
             this.reportStatus(parameters.textDocument.uri, failure);
           }
 
@@ -496,8 +577,8 @@ class LintServer {
 	 * Handle documents.onDidChangeContent
 	 * queues document content linting. Premature events are discarded before
 	 * configuration lookup, not deferred for replay after initialized.
-	 * Capture each notification before queueing because synchronization mutates
-	 * the live document even while an earlier queued lint is awaiting XO.
+	 * Capture each notification and revision before queueing because synchronization
+	 * mutates the live document even while an earlier queued lint is awaiting XO.
 	 * @param event - The document change event whose current contents should be linted.
 	 */
   handleDocumentsOnDidChangeContent(event: TextDocumentChangeEvent<TextDocument>) {
@@ -507,12 +588,18 @@ class LintServer {
     }
 
     const openDocument = event.document;
+    const revision = this.configurationRevision;
+    // Requests already queued ahead of this relint must not consume old offsets.
+    this.documentFixCache.delete(openDocument.uri);
+    this.documentSuggestionsCache.delete(openDocument.uri);
+    this.logger.debug(`Document changed: invalidated edits for ${openDocument.uri} v${openDocument.version}`);
     // Keep the notification's text and version together throughout asynchronous linting.
     const documentSnapshot = TextDocument.create(openDocument.uri, openDocument.languageId, openDocument.version, openDocument.getText());
 
     const onDidChangeContentHandler = async () => {
       try {
-        if (this.documents.get(documentSnapshot.uri) !== openDocument || documentSnapshot.version !== openDocument.version) {
+        if (this.documents.get(documentSnapshot.uri) !== openDocument || documentSnapshot.version !== openDocument.version || this.configurationRevision !== revision) {
+          this.logger.debug(`Skipping obsolete queued lint: ${documentSnapshot.uri} v${documentSnapshot.version}`);
           return;
         }
 
@@ -525,9 +612,11 @@ class LintServer {
         const {default: debounce} = await import('p-debounce');
 
         const debouncedFunc = debounce(this.lintDocument, config.debounce ?? 0).bind(this);
-        await debouncedFunc(documentSnapshot);
+        await debouncedFunc(documentSnapshot, openDocument, revision);
       } catch (error: unknown) {
-        this.reportStatus(documentSnapshot.uri, error instanceof Error ? error : new Error(String(error)));
+        if (this.documents.get(documentSnapshot.uri) === openDocument && openDocument.version === documentSnapshot.version && this.configurationRevision === revision) {
+          this.reportStatus(documentSnapshot.uri, error instanceof Error ? error : new Error(String(error)));
+        }
       }
     };
 
@@ -554,7 +643,9 @@ class LintServer {
       [...this.documents.all()].map(document => path.dirname(document.uri)),
     );
 
+    this.logger.debug(`Document closed: invalidated edits for ${event.document.uri}`);
     this.documentFixCache.delete(event.document.uri);
+    this.documentSuggestionsCache.delete(event.document.uri);
     for (const folder of this.foldersCache.keys()) {
       if (folders.has(folder)) {
         continue;

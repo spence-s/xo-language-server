@@ -123,6 +123,11 @@ Formatting is opt-in so attaching the server does not silently replace another
 formatter. The editor must separately choose this server as its formatter and
 enable its own format-on-save setting.
 
+XO receives absolute `cwd` and `filePath` options; the server does not change its
+process working directory. Custom configurations and plugins should resolve
+filesystem paths relative to their configuration file or use explicit paths,
+rather than assuming `process.cwd()` is the project directory.
+
 ### Supported documents
 
 Automatic defaults lint JavaScript/JSX and TypeScript/TSX. With XO 5 or newer they

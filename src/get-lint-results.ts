@@ -1,8 +1,7 @@
-import process from 'node:process';
 import {URI} from 'vscode-uri';
 import type {TextDocument} from 'vscode-languageserver-textdocument';
 import type LintServer from './server.ts';
-import type {XoResult, LintTextOptions} from './types.ts';
+import type {XoResult, LintTextOptions, DocumentContext} from './types.ts';
 
 const legacyDefaultLanguages = new Set([
   'javascript',
@@ -26,16 +25,19 @@ const defaultLanguages = new Set([
 
 /**
  * Resolves the project and editor options needed to lint one document, then
- * delegates to the workspace's XO installation. Some older XO releases depend
- * on the process working directory, so it is changed only for the lint call and
- * is always restored when configuration loading or linting fails.
+ * delegates to the workspace's XO installation with explicit absolute paths,
+ * without changing process-wide state. Success status belongs to the originating
+ * operation, even when configuration changed before this nested call started.
  */
 async function getLintResults(
   this: LintServer,
   document: TextDocument,
   _contents?: string,
   shouldFix?: boolean,
+  context?: DocumentContext,
 ): Promise<XoResult> {
+  context ??= {document: this.documents.get(document.uri), version: document.version, revision: this.configurationRevision};
+
   // first we resolve all the configs we need
   const [
     {uri: folderUri = ''} = {},
@@ -100,22 +102,17 @@ async function getLintResults(
     ...(shouldFix !== undefined && {fix: shouldFix}),
   };
 
-  /**
-	 * Changing the current working directory to the folder
-	 */
-  const cwd = process.cwd();
-
-  process.chdir(lintTextOptions.cwd);
-
-  try {
-    const result = await xo.lintText(contents, lintTextOptions);
+  const result = await xo.lintText(contents, lintTextOptions);
+  if (
+    context.document !== undefined
+    && this.documents.get(document.uri) === context.document
+    && context.document.version === context.version
+    && this.configurationRevision === context.revision
+  ) {
     this.reportStatus(document.uri);
-    return result;
-  } finally {
-    if (cwd !== process.cwd()) {
-      process.chdir(cwd);
-    }
   }
+
+  return result;
 }
 
 export default getLintResults;

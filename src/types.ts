@@ -1,3 +1,4 @@
+import type {TextDocument} from 'vscode-languageserver-textdocument';
 import type {TextEdit} from 'vscode-languageserver/node';
 import type {ESLint, Rule, Linter} from 'eslint';
 
@@ -55,6 +56,15 @@ export type XoFix = {
   documentVersion: string | number;
   ruleId: string;
   edit: Rule.Fix;
+};
+
+/**
+ * The originating state must survive intermediate awaits before XO starts.
+*/
+export type DocumentContext = {
+  document: TextDocument | undefined;
+  version: number | undefined;
+  revision: number;
 };
 
 export type DocumentFix = {

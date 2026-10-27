@@ -1,20 +1,23 @@
 import {TextEdit, Range} from 'vscode-languageserver/node';
 import Fix from './fix-builder.ts';
 import type LintServer from './server.ts';
-import type {DocumentFix} from './types.ts';
+import type {DocumentFix, DocumentContext} from './types.ts';
 
 /**
  * Builds standard LSP edits from the fixes cached for an open document.
  * Non-overlapping fixes can be returned directly; whole-document conflicts are
  * delegated to XO's multi-pass fixer using the original text, then collapsed
  * into one edit without mutating the synchronized document or writing files.
+ * The originating request context also guards status from that nested XO pass.
  */
 async function getDocumentFormatting(
   this: LintServer,
   uri: string,
   range?: Range,
+  context?: DocumentContext,
 ): Promise<DocumentFix> {
   const cachedTextDocument = this.documents.get(uri);
+  context ??= {document: cachedTextDocument, version: cachedTextDocument?.version, revision: this.configurationRevision};
 
   const defaultResponse = {
     ...(cachedTextDocument && {documentVersion: cachedTextDocument.version}),
@@ -55,7 +58,7 @@ async function getDocumentFormatting(
   }
 
   const originalText = cachedTextDocument.getText();
-  const report = await this.getLintResults(cachedTextDocument, originalText, true);
+  const report = await this.getLintResults(cachedTextDocument, originalText, true, context);
 
   const output = report.results[0]?.output;
   if (output !== undefined && output !== '' && output !== originalText) {

@@ -7,12 +7,14 @@ import type LintServer from './server.ts';
  * particular editor's extension manifest. Configuration-capable clients can
  * return per-resource settings; other clients use initialization/notification
  * settings. Missing or null sections use defaults, while explicit false values
- * continue to disable linting or formatting. Formatting remains opt-in.
+ * continue to disable linting or formatting. Formatting remains opt-in. Pending
+ * lookups cannot refill caches invalidated by a newer configuration revision.
  */
 async function getDocumentConfig(
   this: LintServer,
   document: TextDocumentIdentifier,
 ): Promise<XoConfig> {
+  const revision = this.configurationRevision;
   const cached = this.configurationCache.get(document.uri);
   if (cached) {
     return cached;
@@ -38,7 +40,13 @@ async function getDocumentConfig(
     enable: settings.enable ?? true,
     format: {enable: settings.format?.enable ?? false},
   };
-  this.configurationCache.set(document.uri, config);
+  // A notification may have invalidated this lookup while it was awaiting I/O.
+  if (revision === this.configurationRevision) {
+    this.configurationCache.set(document.uri, config);
+  } else {
+    this.logger.debug(`Discarding obsolete configuration cache fill: ${document.uri} revision ${revision}`);
+  }
+
   return config;
 }
 

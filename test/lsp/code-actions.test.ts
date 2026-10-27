@@ -89,6 +89,9 @@ void describe('Server code actions', () => {
     t.assert.deepStrictEqual(codeActions, []);
   });
 
+  /**
+   * Fix-all delegates to formatting while retaining the request's original state.
+   */
   void test('codeActionKind source.fixAll calls getDocumentFormatting for the document', async (t: TestContext) => {
     const textDocument: TextDocumentIdentifier = {uri: 'uri'};
     const range: Range = {start: Position.create(0, 0), end: Position.create(0, 0)};
@@ -111,9 +114,12 @@ void describe('Server code actions', () => {
     ]);
     t.assert.strictEqual(server.getDocumentConfig.mock.callCount(), 1);
     t.assert.strictEqual(server.getDocumentFormatting.mock.callCount(), 1);
-    t.assert.deepStrictEqual(server.getDocumentFormatting.mock.calls[0]?.arguments, ['uri']);
+    t.assert.deepStrictEqual(server.getDocumentFormatting.mock.calls[0]?.arguments.slice(0, 1), ['uri']);
   });
 
+  /**
+   * Fix-all delegates to formatting while retaining the request's original state.
+   */
   void test('codeActionKind source.fixAll.xo calls getDocumentFormatting for the document', async (t: TestContext) => {
     const textDocument: TextDocumentIdentifier = {uri: 'uri'};
     const range: Range = {start: Position.create(0, 0), end: Position.create(0, 0)};
@@ -136,7 +142,7 @@ void describe('Server code actions', () => {
     ]);
     t.assert.strictEqual(server.getDocumentConfig.mock.callCount(), 1);
     t.assert.strictEqual(server.getDocumentFormatting.mock.callCount(), 1);
-    t.assert.deepStrictEqual(server.getDocumentFormatting.mock.calls[0]?.arguments, ['uri']);
+    t.assert.deepStrictEqual(server.getDocumentFormatting.mock.calls[0]?.arguments.slice(0, 1), ['uri']);
   });
 
   void test('codeActionKind only source.quickfix does not call getDocumentFormatting for the document', async (t: TestContext) => {

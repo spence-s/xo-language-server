@@ -8,8 +8,8 @@ process.argv.push('--stdio');
 
 /**
  * The queue serializes lint jobs, not synchronization. Advance the live document
- * while the first job awaits linting, then verify each queued job publishes and
- * caches results under the version of the text it actually received.
+ * while the first job awaits linting, then verify both jobs receive stable text
+ * and only the current job is allowed to publish diagnostics and cached fixes.
  */
 void test('document changes queue stable text and version pairs for linting', async (t: TestContext) => {
   const server = new Server();
@@ -64,6 +64,6 @@ void test('document changes queue stable text and version pairs for linting', as
   await finished;
 
   t.assert.deepStrictEqual(analyzed, ['bad();', 'newer();']);
-  t.assert.deepStrictEqual(diagnostics.mock.calls.map(call => call.arguments[0]?.version), [1, 2]);
+  t.assert.deepStrictEqual(diagnostics.mock.calls.map(call => call.arguments[0]?.version), [2]);
   t.assert.strictEqual(server.documentFixCache.get(document.uri)?.values().next().value?.documentVersion, 2);
 });

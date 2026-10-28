@@ -8,9 +8,7 @@ import Server from './server.ts';
 
 /**
  * Provides metadata and validates the library's supported arguments without
- * rewriting process.argv or choosing a transport itself. The server is imported
- * only after validation because importing vscode-languageserver/node starts its
- * client-process watchdog, which must not keep help/version or errors alive.
+ * rewriting process.argv or choosing a transport itself.
  * Package discovery supports both native TypeScript and compiled ESM output.
  */
 const {values, tokens} = parseArgs({

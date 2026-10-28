@@ -36,10 +36,6 @@ async function getDocumentFormatting(
 
   const documentFix = new Fix(cachedTextDocument, documentFixCache, range);
 
-  if (documentFix.isEmpty()) {
-    return defaultResponse;
-  }
-
   const edits = documentFix.getTextEdits();
 
   const documentVersion = documentFix.getDocumentVersion();
@@ -63,31 +59,28 @@ async function getDocumentFormatting(
   const output = report.results[0]?.output;
   if (output !== undefined && output !== '' && output !== originalText) {
     this.logger.warn('Overlapping fixes resolved through XO fix pass');
-    const string0 = originalText;
-    const string1 = output;
-
-    let i = 0;
-    while (i < string0.length && i < string1.length && string0[i] === string1[i]) {
-      ++i;
+    let prefixLength = 0;
+    while (prefixLength < originalText.length && prefixLength < output.length && originalText[prefixLength] === output[prefixLength]) {
+      ++prefixLength;
     }
 
     // length of common suffix
-    let j = 0;
+    let suffixLength = 0;
     while (
-      i + j < string0.length
-      && i + j < string1.length
-      && string0[string0.length - j - 1] === string1[string1.length - j - 1]
+      prefixLength + suffixLength < originalText.length
+      && prefixLength + suffixLength < output.length
+      && originalText[originalText.length - suffixLength - 1] === output[output.length - suffixLength - 1]
     ) {
-      ++j;
+      ++suffixLength;
     }
 
     // eslint-disable-next-line unicorn/prefer-string-slice
-    const newText = string1.substring(i, string1.length - j);
-    const pos0 = cachedTextDocument.positionAt(i);
-    const pos1 = cachedTextDocument.positionAt(string0.length - j);
+    const newText = output.substring(prefixLength, output.length - suffixLength);
+    const pos0 = cachedTextDocument.positionAt(prefixLength);
+    const pos1 = cachedTextDocument.positionAt(originalText.length - suffixLength);
 
     return {
-      documentVersion: documentFix.getDocumentVersion(),
+      documentVersion,
       edits: [TextEdit.replace(Range.create(pos0, pos1), newText)],
     };
   }

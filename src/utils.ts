@@ -18,27 +18,6 @@ type PkgJson = {
 type Deps = Record<string, string>;
 
 /**
- * Maps XO error and warning levels to the standard LSP severities.
- * Unexpected levels are treated as errors rather than producing an invalid
- * severity value in a diagnostics notification.
- */
-export function parseSeverity(severity: number): node.DiagnosticSeverity {
-  switch (severity) {
-    case 1: {
-      return node.DiagnosticSeverity.Warning;
-    }
-
-    case 2: {
-      return node.DiagnosticSeverity.Error;
-    }
-
-    default: {
-      return node.DiagnosticSeverity.Error;
-    }
-  }
-}
-
-/**
  * Converts XO's ESLint-style diagnostic into the zero-based coordinates used
  * by LSP. Although ESLint normally reports one-based locations, synthetic
  * messages and some plugins report zero for a line or column; clamping those
@@ -50,7 +29,8 @@ export function makeDiagnostic(problem: Linter.LintMessage): node.Diagnostic {
     problem.ruleId === null ? problem.message : `${problem.message} (${problem.ruleId})`;
   return {
     message,
-    severity: parseSeverity(problem.severity),
+    // Unexpected severity levels default to errors.
+    severity: problem.severity === 1 ? node.DiagnosticSeverity.Warning : node.DiagnosticSeverity.Error,
     code: problem.ruleId ?? '',
     source: 'XO',
     range: {

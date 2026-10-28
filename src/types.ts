@@ -107,7 +107,7 @@ export type LinterOptions = {
   cwd: string;
 
   /**
-	* Write fixes to the files.
+	* Compute fixes in memory without writing files.
 	*/
   fix?: boolean;
 
@@ -134,23 +134,3 @@ export type LinterOptions = {
 	*/
   configPath?: string;
 };
-
-export type XoConfigItem = XoConfigOptions
-  & Omit<Linter.Config, 'files' | 'ignores'> & {
-    /**
-	* An array of glob patterns indicating the files that the configuration object should apply to. If not specified, the configuration object applies to all files.
-		 *
-	* @see [Ignore Patterns](https://eslint.org/docs/latest/user-guide/configuring/configuration-files-new#excluding-files-with-ignores)
-	*/
-    files?: string | string[] | undefined;
-
-    /**
-	* An array of glob patterns indicating the files that the configuration object should not apply to. If not specified, the configuration object applies to all files matched by files.
-		 *
-	* @see [Ignore Patterns](https://eslint.org/docs/latest/user-guide/configuring/configuration-files-new#excluding-files-with-ignores)
-	*/
-    ignores?: string | string[] | undefined;
-  };
-
-export type FlatXoConfig = XoConfigItem | XoConfigItem[];
-

@@ -39,15 +39,6 @@ class Fix {
   }
 
   /**
-   * Checks whether formatting has any cached fixes to consider.
-   * Callers can return an empty edit batch without attempting to infer a
-   * document version from an absent fix.
-   */
-  isEmpty() {
-    return this.edits.size === 0;
-  }
-
-  /**
    * Returns the document version used to compute the cached fixes.
    * All fixes in this batch came from the same lint pass; an empty batch
    * cannot supply a version and is therefore rejected.
@@ -70,27 +61,18 @@ class Fix {
   getAllSorted() {
     const result = [];
 
+    const startOffset = this.range === undefined ? undefined : this.textDocument.offsetAt(this.range.start);
+    const endOffset = this.range === undefined ? undefined : this.textDocument.offsetAt(this.range.end);
+
     for (const edit of this.edits.values()) {
-      let isInRange = true;
-
-      if (this.range !== undefined) {
-        const startOffset = this.textDocument.offsetAt(this.range.start);
-        const endOffset = this.textDocument.offsetAt(this.range.end);
-
-        const [startEditPosition, endEditPosition] = edit.edit.range;
-
-        isInRange =
-        // if given range completey covers the edit
-          (startOffset <= startEditPosition && endOffset >= endEditPosition)
-          // if edit start offset only is in range
-          || (startOffset >= startEditPosition && startOffset <= endEditPosition)
-          // if edit end offset only is in range
-          || (endOffset >= startEditPosition && endOffset <= endEditPosition);
+      const [editStart, editEnd] = edit.edit.range;
+      // Range selection includes edits touching either boundary.
+      if (startOffset !== undefined && endOffset !== undefined
+        && (startOffset > editEnd || endOffset < editStart)) {
+        continue;
       }
 
-      if (isInRange && edit.edit !== undefined) {
-        result.push(edit);
-      }
+      result.push(edit);
     }
 
     return result.toSorted((a, b) => {

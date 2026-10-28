@@ -62,9 +62,9 @@ class LintServer {
   resolveXo: typeof resolveXo;
   reportStatus: typeof reportStatus;
   /**
-	* A mapping of folders to the location of their package.json
+	* Maps document directory URIs to discovered XO package URIs, including misses.
 	*/
-  foldersCache: Map<string, Partial<TextDocument>>;
+  foldersCache: Map<string, {uri?: string}>;
   /**
 	* A mapping of document uri strings to configuration options
 	*/
@@ -110,9 +110,6 @@ class LintServer {
 	 * arguments so every caller uses the same stdio, IPC, socket, or pipe behavior.
 	 */
   constructor() {
-    /**
-		 * Bind all imported methods
-		 */
     this.getDocumentConfig = getDocumentConfig.bind(this);
 
     this.getDocumentFormatting = getDocumentFormatting.bind(this);
@@ -129,24 +126,12 @@ class LintServer {
 
     this.reportStatus = reportStatus.bind(this);
 
-    /**
-		 * Bind all methods
-		 */
     autoBind(this);
 
-    /**
-		 * Connection
-		 */
     this.connection = createConnection(ProposedFeatures.all);
 
-    /**
-     * Logger
-     */
     this.logger = new Logger(this.connection);
 
-    /**
-		 * Documents
-		 */
     this.documents = new TextDocuments(TextDocument);
 
     /**
@@ -155,23 +140,14 @@ class LintServer {
 		 */
     this.queue = new Queue({concurrency: 1, autostart: true});
 
-    /**
-		 * setup documents listeners
-		 */
     this.documents.onDidChangeContent(this.handleDocumentsOnDidChangeContent);
     this.documents.onDidClose(this.handleDocumentsOnDidClose);
 
-    /**
-		 * setup connection lifecycle listeners
-		 */
     this.connection.onInitialize(this.handleInitialize);
     this.connection.onInitialized(this.handleInitialized);
     this.connection.onShutdown(this.handleShutdown);
     this.connection.onExit(this.exit);
 
-    /**
-		 * handle xo configuration changes
-		 */
     this.connection.onDidChangeConfiguration(this.handleDidChangeConfiguration);
 
     /**
@@ -187,9 +163,6 @@ class LintServer {
     this.connection.onDocumentRangeFormatting(this.handleDocumentFormattingRequest);
     this.connection.onCodeAction(this.handleCodeActionRequest);
 
-    /**
-		* Caches
-		*/
     this.xoCache = new Map();
     this.configurationCache = new Map();
     this.foldersCache = new Map();
@@ -317,50 +290,44 @@ class LintServer {
     const revision = this.configurationRevision;
 
     return new Promise((resolve, reject) => {
-      this.queue.push(done => {
-        void (async () => {
-          try {
-            if (this.documents.get(parameters.textDocument.uri) !== document || document?.version !== version || this.configurationRevision !== revision) {
-              resolve({edits: []});
-              return;
-            }
-
-            const documentFix = await this.getDocumentFormatting(parameters.textDocument.uri, undefined, {document, version, revision});
-
-            if (documentFix === undefined) {
-              resolve();
-              return;
-            }
-
-            if (
-              this.documents.get(parameters.textDocument.uri) !== document
-              || document?.version !== version
-              || this.configurationRevision !== revision
-              || (documentFix.edits.length > 0 && documentFix.documentVersion !== version)
-            ) {
-              this.logger.debug(`Discarding obsolete all-fixes response: ${parameters.textDocument.uri} v${version} revision ${revision}`);
-              resolve({edits: []});
-              return;
-            }
-
-            resolve(documentFix);
-          } catch (error: unknown) {
-            const failure = error instanceof Error ? error : new Error(String(error));
-            if (
-              document !== undefined
-              && this.documents.get(parameters.textDocument.uri) === document
-              && document.version === version
-              && this.configurationRevision === revision
-              && !(failure instanceof ResponseError)
-            ) {
-              this.reportStatus(parameters.textDocument.uri, failure);
-            }
-
-            reject(failure);
+      /**
+       * Let the queue await this worker while the outer promise carries the response.
+       */
+      this.queue.push(async () => {
+        try {
+          if (this.documents.get(parameters.textDocument.uri) !== document || document?.version !== version || this.configurationRevision !== revision) {
+            resolve({edits: []});
+            return;
           }
-        })().finally(() => {
-          done?.();
-        });
+
+          const documentFix = await this.getDocumentFormatting(parameters.textDocument.uri, undefined, {document, version, revision});
+
+          if (
+            this.documents.get(parameters.textDocument.uri) !== document
+            || document?.version !== version
+            || this.configurationRevision !== revision
+            || (documentFix.edits.length > 0 && documentFix.documentVersion !== version)
+          ) {
+            this.logger.debug(`Discarding obsolete all-fixes response: ${parameters.textDocument.uri} v${version} revision ${revision}`);
+            resolve({edits: []});
+            return;
+          }
+
+          resolve(documentFix);
+        } catch (error: unknown) {
+          const failure = error instanceof Error ? error : new Error(String(error));
+          if (
+            document !== undefined
+            && this.documents.get(parameters.textDocument.uri) === document
+            && document.version === version
+            && this.configurationRevision === revision
+            && !(failure instanceof ResponseError)
+          ) {
+            this.reportStatus(parameters.textDocument.uri, failure);
+          }
+
+          reject(failure);
+        }
       });
     });
   }
@@ -386,7 +353,10 @@ class LintServer {
     const revision = this.configurationRevision;
 
     return new Promise((resolve, reject) => {
-      const documentFormattingRequestHandler = async () => {
+      /**
+       * Keep request settlement separate from the queue’s promise-based completion.
+       */
+      this.queue.push(async () => {
         try {
           if (cachedTextDocument === undefined) {
             resolve([]);
@@ -404,7 +374,7 @@ class LintServer {
 
           const config = await this.getDocumentConfig(parameters.textDocument);
 
-          if (config === undefined || !config?.format?.enable || !config.enable) {
+          if (!config.format?.enable || !config.enable) {
             resolve([]);
             return;
           }
@@ -443,12 +413,6 @@ class LintServer {
 
           reject(failure);
         }
-      };
-
-      this.queue.push(done => {
-        void documentFormattingRequestHandler().finally(() => {
-          done?.();
-        });
       });
     });
   }
@@ -477,7 +441,10 @@ class LintServer {
     const revision = this.configurationRevision;
 
     return new Promise<CodeAction[] | undefined>((resolve, reject) => {
-      const codeActionRequestHandler = async () => {
+      /**
+       * Keep request settlement separate from the queue’s promise-based completion.
+       */
+      this.queue.push(async () => {
         try {
           const {context} = parameters;
           if (parameters.textDocument.uri === '') {
@@ -563,12 +530,6 @@ class LintServer {
 
           reject(failure);
         }
-      };
-
-      this.queue.push(done => {
-        void codeActionRequestHandler().finally(() => {
-          done?.();
-        });
       });
     });
   }
@@ -596,7 +557,10 @@ class LintServer {
     // Keep the notification's text and version together throughout asynchronous linting.
     const documentSnapshot = TextDocument.create(openDocument.uri, openDocument.languageId, openDocument.version, openDocument.getText());
 
-    const onDidChangeContentHandler = async () => {
+    /**
+     * Let the queue wait for lint preparation and execution before starting more work.
+     */
+    this.queue.push(async () => {
       try {
         if (this.documents.get(documentSnapshot.uri) !== openDocument || documentSnapshot.version !== openDocument.version || this.configurationRevision !== revision) {
           this.logger.debug(`Skipping obsolete queued lint: ${documentSnapshot.uri} v${documentSnapshot.version}`);
@@ -618,12 +582,6 @@ class LintServer {
           this.reportStatus(documentSnapshot.uri, error instanceof Error ? error : new Error(String(error)));
         }
       }
-    };
-
-    this.queue.push(done => {
-      void onDidChangeContentHandler().finally(() => {
-        done?.();
-      });
     });
   }
 

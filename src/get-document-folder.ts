@@ -18,16 +18,13 @@ async function getDocumentFolder(this: LintServer, document: TextDocument) {
 
   const documentPath = uriToPath(document.uri);
   const documentDir = path.dirname(documentPath);
-  const {pkgPath} = (await findXoRoot(documentDir)) ?? {};
+  const {pkgPath} = await findXoRoot(documentDir);
 
-  if (pkgPath !== undefined && pkgPath !== '') {
-    const packageDirUri = pathToUri(path.dirname(pkgPath));
-    this.foldersCache.set(documentDirUri, {uri: packageDirUri});
-  } else {
-    this.foldersCache.set(documentDirUri, {});
-  }
-
-  return this.foldersCache.get(documentDirUri);
+  const folder = pkgPath !== undefined && pkgPath !== ''
+    ? {uri: pathToUri(path.dirname(pkgPath))}
+    : {};
+  this.foldersCache.set(documentDirUri, folder);
+  return folder;
 }
 
 export default getDocumentFolder;

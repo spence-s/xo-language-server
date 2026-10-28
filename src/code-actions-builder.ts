@@ -80,8 +80,6 @@ export class QuickFixCodeActionsBuilder {
    * directive, preserving the file content outside the suppression.
    */
   getDisableSameLine(diagnostic: Diagnostic): CodeAction | undefined {
-    let changes = [];
-
     const startPosition: Position = {
       line: diagnostic.range.start.line,
       character: uinteger.MAX_VALUE,
@@ -92,26 +90,10 @@ export class QuickFixCodeActionsBuilder {
       end: Position.create(diagnostic.range.start.line, uinteger.MAX_VALUE),
     });
 
-    const matchedForIgnoreComment =
-      lineText === '' ? null : /\/\/ eslint-disable-line/v.exec(lineText);
-
-    if (matchedForIgnoreComment !== null && matchedForIgnoreComment.length > 0) {
-      const textEdit = TextEdit.insert(startPosition, `, ${diagnostic.code}`);
-
-      changes.push(textEdit);
-    }
-
-    if (changes.length === 0) {
-      const newedit: TextEdit = {
-        range: {
-          start: startPosition,
-          end: startPosition,
-        },
-        newText: ` // eslint-disable-line ${diagnostic.code}`,
-      };
-
-      changes = [newedit];
-    }
+    const newText = lineText.includes('// eslint-disable-line')
+      ? `, ${diagnostic.code}`
+      : ` // eslint-disable-line ${diagnostic.code}`;
+    const changes = [TextEdit.insert(startPosition, newText)];
 
     const ignoreAction: CodeAction = {
       title: `Ignore Rule ${diagnostic.code}: Same Line`,
@@ -133,8 +115,6 @@ export class QuickFixCodeActionsBuilder {
    * the document rather than relying on a later formatter pass.
    */
   getDisableNextLine(diagnostic: Diagnostic): CodeAction | undefined {
-    let changes = [];
-
     const ignoreRange = {
       line: diagnostic.range.start.line,
       character: 0,
@@ -150,33 +130,14 @@ export class QuickFixCodeActionsBuilder {
       end: Position.create(diagnostic.range.start.line - 1, uinteger.MAX_VALUE),
     });
 
-    const matchedForIgnoreComment =
-      lineAboveText === '' ? null : /\/\/ eslint-disable-next-line/v.exec(lineAboveText);
-
-    if (matchedForIgnoreComment !== null && matchedForIgnoreComment.length > 0) {
-      const textEdit = TextEdit.insert(
+    const indentation = /^[\t ]*/v.exec(lineText)?.[0] ?? '';
+    const textEdit = lineAboveText.includes('// eslint-disable-next-line')
+      ? TextEdit.insert(
         Position.create(diagnostic.range.start.line - 1, uinteger.MAX_VALUE),
         `, ${diagnostic.code}`,
-      );
-
-      changes.push(textEdit);
-    }
-
-    if (changes.length === 0) {
-      const matches = /^[\t ]*/v.exec(lineText);
-
-      const indentation = Array.isArray(matches) && matches.length > 0 ? matches[0] : '';
-
-      const newedit = {
-        range: {
-          start: ignoreRange,
-          end: ignoreRange,
-        },
-        newText: `${indentation}// eslint-disable-next-line ${diagnostic.code}\n`,
-      };
-
-      changes = [newedit];
-    }
+      )
+      : TextEdit.insert(ignoreRange, `${indentation}// eslint-disable-next-line ${diagnostic.code}\n`);
+    const changes = [textEdit];
 
     const ignoreAction: CodeAction = {
       title: `Ignore Rule ${diagnostic.code}: Line Above`,

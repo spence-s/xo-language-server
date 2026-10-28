@@ -52,6 +52,7 @@ async function createServer(t: TestContext, hasConfigurationSupport = false) {
   server.foldersCache.clear();
   server.documentFixCache.clear();
   server.documentSuggestionsCache.clear();
+  server.documentDiagnosticsCache.clear();
   t.mock.method(server.logger, 'info', () => undefined);
   t.mock.method(server.logger, 'error', () => undefined);
   const logs = t.mock.method(server.logger, 'debug', () => undefined);
@@ -164,6 +165,7 @@ for (const scenario of ['close', 'reopen', 'configuration', 'late-failure']) {
     t.assert.deepStrictEqual(published, expected);
     t.assert.strictEqual(server.documentFixCache.has(document.uri), scenario === 'configuration' || scenario === 'reopen');
     t.assert.strictEqual(server.documentSuggestionsCache.has(document.uri), scenario === 'configuration' || scenario === 'reopen');
+    t.assert.strictEqual(server.documentDiagnosticsCache.has(document.uri), scenario === 'configuration' || scenario === 'reopen');
     t.assert.ok(logs.mock.calls.some(call => String(call.arguments[0]).includes('Discarding obsolete lint result')));
   });
 }
@@ -640,4 +642,69 @@ void test('lint failure status cannot overtake newer state during diagnostic pub
   await finished;
 
   t.assert.strictEqual(server.statusErrors.get(document.uri), 'New failure');
+});
+
+for (const outcome of ['moved', 'removed', 'changed-message']) {
+  /**
+   * A client may request actions after synchronization using diagnostics it has
+   * not refreshed yet. Versioning the response cannot make those positions safe.
+   */
+  void test(`quick fixes reject stale client diagnostics after the problem is ${outcome}`, async (t: TestContext) => {
+    const {server, document, diagnostics} = await createServer(t);
+    await server.lintDocument(document);
+    const diagnostic = diagnostics.mock.calls[0]!.arguments[0]!.diagnostics[0]!;
+    const parameters = {
+      textDocument: {uri: document.uri}, range: diagnostic.range,
+      context: {diagnostics: [structuredClone(diagnostic)], only: ['quickfix']},
+    };
+    const initialActions = await server.handleCodeActionRequest(parameters);
+    t.assert.strictEqual(initialActions?.length, 5);
+    TextDocument.update(document, [{text: 'unrelated();\nabcdef'}], 2);
+    const messages = outcome === 'removed'
+      ? []
+      : [{
+        ...report.results[0]!.messages[0]!,
+        line: outcome === 'moved' ? 2 : 1,
+        message: outcome === 'changed-message' ? 'Different problem' : 'Bad call',
+      }];
+    t.mock.method(server, 'getLintResults', async () => ({
+      ...report, results: [{...report.results[0]!, messages}],
+    }));
+    const finished = new Promise<void>(resolve => {
+      server.queue.addEventListener('end', () => {
+        resolve();
+      }, {once: true});
+    });
+    server.handleDocumentsOnDidChangeContent({document});
+    // This request is received at v2, not queued at v1 like the earlier race tests.
+    const pending = server.handleCodeActionRequest(parameters);
+    await finished;
+    t.assert.deepStrictEqual(await pending, []);
+    const currentDiagnostics = diagnostics.mock.calls.at(-1)!.arguments[0]!.diagnostics;
+    const currentActions = await server.handleCodeActionRequest({
+      ...parameters,
+      context: {diagnostics: structuredClone(currentDiagnostics), only: ['quickfix']},
+    });
+    t.assert.strictEqual(currentActions?.length, messages.length * 5);
+  });
+}
+
+/**
+ * Suppressions must remain available even when a current diagnostic has no fix
+ * or suggestion; edit caches alone cannot establish diagnostic freshness.
+ */
+void test('current unfixable diagnostics still offer suppression actions', async (t: TestContext) => {
+  const {server, document, diagnostics} = await createServer(t);
+  const {fix: _fix, suggestions: _suggestions, ...problem} = report.results[0]!.messages[0]!;
+  t.mock.method(server, 'getLintResults', async () => ({
+    ...report, results: [{...report.results[0]!, messages: [problem]}],
+  }));
+  await server.lintDocument(document);
+  const diagnostic = diagnostics.mock.calls[0]!.arguments[0]!.diagnostics[0]!;
+  const actions = await server.handleCodeActionRequest({
+    textDocument: {uri: document.uri}, range: diagnostic.range,
+    context: {diagnostics: [structuredClone(diagnostic)], only: ['quickfix']},
+  });
+  t.assert.strictEqual(actions?.length, 3);
+  t.assert.ok(actions?.every(action => action.title.startsWith('Ignore Rule')));
 });

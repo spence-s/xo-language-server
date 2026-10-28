@@ -21,6 +21,8 @@ const testTextDocument: TextDocument = TextDocument.create(
 const server = {
   documentFixCache: new Map(),
   documentSuggestionsCache: new Map(),
+  documentDiagnosticsCache: new Map(),
+  configurationRevision: 0,
 } as unknown as LintServer;
 
 void describe('getCodeactions:', () => {
@@ -50,6 +52,13 @@ void describe('getCodeactions:', () => {
       'test-rule',
       'XO',
     );
+
+    server.documentDiagnosticsCache.set(testTextDocument.uri, {
+      document: testTextDocument,
+      version: testTextDocument.version,
+      revision: server.configurationRevision,
+      diagnostics: [diagnostic],
+    });
 
     void test('Creates ignore same line code action', (t: TestContext) => {
       const codeActions = getCodeactions.call(server, testTextDocument, [diagnostic]);

@@ -15,7 +15,8 @@ import * as utils from './utils.ts';
  * Combines cached fixes, suggestions, and rule-disable edits for XO diagnostics.
  * Appends to the supplied action array and converts all its actions, including
  * prebuilt fix-all actions, to versioned edits when the client supports them.
- * Diagnostics from other servers must never receive XO-specific edits.
+ * Client diagnostics can lag behind synchronization, so only matching diagnostics
+ * from the current lint context may authorize edits, including rule suppressions.
  */
 function getCodeactions(
   this: LintServer,
@@ -26,19 +27,37 @@ function getCodeactions(
   const fixCache = this.documentFixCache.get(textDocument.uri);
   const suggestionsCache = this.documentSuggestionsCache.get(textDocument.uri);
 
-  for (const diagnostic of diagnostics) {
-    if (diagnostic.source !== 'XO') {
-      continue;
+  const cached = this.documentDiagnosticsCache.get(textDocument.uri);
+  const currentDiagnostics = cached?.document === textDocument
+    && cached.version === textDocument.version
+    && cached.revision === this.configurationRevision
+    ? cached.diagnostics
+    : [];
+
+  /**
+   * Keep each diagnostic's validated edits together before versioning the batch.
+   */
+  const diagnosticActions = diagnostics.flatMap(candidate => {
+    if (candidate.source !== 'XO') {
+      return [];
     }
 
-    const edit = fixCache?.get(utils.computeKey(diagnostic));
+    const key = utils.computeKey(candidate);
+    const diagnostic = currentDiagnostics.find(current => utils.computeKey(current) === key && current.message === candidate.message);
+    if (diagnostic === undefined) {
+      return [];
+    }
+
+    const actions: CodeAction[] = [];
+
+    const edit = fixCache?.get(key);
 
     if (edit) {
       const range = Range.create(
-        textDocument.positionAt(edit?.edit?.range?.[0]),
-        textDocument.positionAt(edit?.edit?.range?.[1]),
+        textDocument.positionAt(edit.edit.range[0]),
+        textDocument.positionAt(edit.edit.range[1]),
       );
-      codeActions.push({
+      actions.push({
         title: `Fix ${diagnostic.code} with XO`,
         kind: CodeActionKind.QuickFix,
         diagnostics: [diagnostic],
@@ -55,15 +74,15 @@ function getCodeactions(
       });
     }
 
-    const suggestions = suggestionsCache?.get(utils.computeKey(diagnostic));
+    const suggestions = suggestionsCache?.get(key);
 
     if (suggestions) {
       for (const suggestion of suggestions) {
         const range = Range.create(
-          textDocument.positionAt(suggestion?.fix?.range?.[0]),
-          textDocument.positionAt(suggestion?.fix?.range?.[1]),
+          textDocument.positionAt(suggestion.fix.range[0]),
+          textDocument.positionAt(suggestion.fix.range[1]),
         );
-        codeActions.push({
+        actions.push({
           title: `Suggestion ${diagnostic.code}: ${suggestion.desc}`,
           kind: CodeActionKind.QuickFix,
           diagnostics: [diagnostic],
@@ -95,7 +114,7 @@ function getCodeactions(
       ? `, ${diagnostic.code}`
       : ` // eslint-disable-line ${diagnostic.code}`;
 
-    codeActions.push({
+    actions.push({
       title: `Ignore Rule ${diagnostic.code}: Same Line`,
       kind: CodeActionKind.QuickFix,
       diagnostics: [diagnostic],
@@ -124,7 +143,7 @@ function getCodeactions(
       )
       : TextEdit.insert(ignoreRange, `${indentation}// eslint-disable-next-line ${diagnostic.code}\n`);
 
-    codeActions.push({
+    actions.push({
       title: `Ignore Rule ${diagnostic.code}: Line Above`,
       kind: CodeActionKind.QuickFix,
       diagnostics: [diagnostic],
@@ -141,7 +160,7 @@ function getCodeactions(
 
     const line = shebang === '#!' ? 1 : 0;
 
-    codeActions.push({
+    actions.push({
       title: `Ignore Rule ${diagnostic.code}: Entire File`,
       kind: CodeActionKind.QuickFix,
       diagnostics: [diagnostic],
@@ -153,7 +172,9 @@ function getCodeactions(
         },
       },
     });
-  }
+    return actions;
+  });
+  codeActions.push(...diagnosticActions);
 
   if (this.initializeParams?.capabilities.workspace?.workspaceEdit?.documentChanges) {
     for (const action of codeActions) {

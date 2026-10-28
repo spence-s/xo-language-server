@@ -28,13 +28,16 @@ const defaultLanguages = new Set([
  * delegates to the workspace's XO installation with explicit absolute paths,
  * without changing process-wide state. Success status belongs to the originating
  * operation, even when configuration changed before this nested call started.
+ * Capture the text before asynchronous preparation can observe a newer buffer.
  */
 async function getLintResults(
   this: LintServer,
   document: TextDocument,
-  _contents?: string,
-  shouldFix?: boolean,
-  context?: DocumentContext,
+  {contents = document.getText(), fix, context}: {
+    contents?: string;
+    fix?: boolean;
+    context?: DocumentContext;
+  } = {},
 ): Promise<XoResult> {
   context ??= {document: this.documents.get(document.uri), version: document.version, revision: this.configurationRevision};
 
@@ -91,7 +94,6 @@ async function getLintResults(
 
   const {fsPath: documentFsPath} = URI.parse(document.uri);
   const {fsPath: folderFsPath} = URI.parse(folderUri);
-  const contents = _contents ?? document.getText();
 
   const lintTextOptions: LintTextOptions = {
     ...options,
@@ -99,7 +101,7 @@ async function getLintResults(
     cwd: folderFsPath,
     filePath: documentFsPath,
     warnIgnored: false,
-    ...(shouldFix !== undefined && {fix: shouldFix}),
+    ...(fix !== undefined && {fix}),
   };
 
   const result = await xo.lintText(contents, lintTextOptions);

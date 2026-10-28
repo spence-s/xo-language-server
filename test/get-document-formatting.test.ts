@@ -58,8 +58,7 @@ void describe('getDocumentFormatting', () => {
      */
     const getLintResults = t.mock.fn(async (
       _document: TextDocument,
-      _contents?: string,
-      _shouldFix?: boolean,
+      _options?: Parameters<LintServer['getLintResults']>[1],
     ) => ({
       results: [{output: 'XYef'}],
     }));
@@ -78,8 +77,8 @@ void describe('getDocumentFormatting', () => {
     t.assert.strictEqual(result.documentVersion, 1);
     t.assert.strictEqual(TextDocument.applyEdits(document, result.edits), 'XYef');
     t.assert.strictEqual(getLintResults.mock.callCount(), 1);
-    t.assert.strictEqual(getLintResults.mock.calls[0]?.arguments[1], 'abcdef');
-    t.assert.strictEqual(getLintResults.mock.calls[0]?.arguments[2], true);
+    t.assert.strictEqual(getLintResults.mock.calls[0]?.arguments[1]?.contents, 'abcdef');
+    t.assert.strictEqual(getLintResults.mock.calls[0]?.arguments[1]?.fix, true);
   });
 
   /**
@@ -95,8 +94,7 @@ void describe('getDocumentFormatting', () => {
      */
     const getLintResults = t.mock.fn(async (
       _document: TextDocument,
-      _contents?: string,
-      _shouldFix?: boolean,
+      _options?: Parameters<LintServer['getLintResults']>[1],
     ) => ({results: [{}]}));
     const server = {
       documents: new Map([[uri, document]]),

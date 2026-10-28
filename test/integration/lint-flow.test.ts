@@ -217,7 +217,7 @@ void test('XO linting and fixing use workspace paths without changing process cw
   const reports = await Promise.all(documents.map(async document => server.getLintResults(document)));
   t.assert.ok(reports[0]!.results[0]!.messages.some(message => message.ruleId === 'no-console'));
   t.assert.ok(reports[1]!.results[0]!.messages.every(message => message.ruleId !== 'no-console'));
-  const fixed = await server.getLintResults(documents[0]!, undefined, true);
+  const fixed = await server.getLintResults(documents[0]!, {fix: true});
   // The expected replacement deliberately uses single quotes.
   // eslint-disable-next-line @stylistic/quotes
   t.assert.strictEqual(fixed.results[0]!.output, "console.log('test');\n");

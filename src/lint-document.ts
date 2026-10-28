@@ -24,6 +24,7 @@ export async function lintDocument(
 
   this.documentFixCache.delete(uri);
   this.documentSuggestionsCache.delete(uri);
+  this.documentDiagnosticsCache.delete(uri);
   this.logger.debug(`Lint started: ${uri} v${version} revision ${revision}`);
   let diagnostics: Diagnostic[] = [];
   let failure: Error | undefined;
@@ -34,7 +35,7 @@ export async function lintDocument(
     const {overrideSeverity, enable} = await this.getDocumentConfig(document);
 
     if (enable) {
-      const {results, rulesMeta} = await this.getLintResults(document, undefined, undefined, {document: openDocument, version, revision});
+      const {results, rulesMeta} = await this.getLintResults(document, {context: {document: openDocument, version, revision}});
       diagnostics = (results[0]?.messages ?? []).map(problem => {
         const diagnostic = utils.makeDiagnostic(problem);
 
@@ -95,6 +96,9 @@ export async function lintDocument(
 
   this.documentFixCache.set(uri, fixes);
   this.documentSuggestionsCache.set(uri, suggestions);
+  this.documentDiagnosticsCache.set(uri, {
+    document: openDocument, version, revision, diagnostics,
+  });
   if (failure !== undefined) {
     this.reportStatus(uri, failure);
   }

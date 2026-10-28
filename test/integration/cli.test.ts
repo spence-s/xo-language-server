@@ -211,7 +211,11 @@ for (const transport of ['stdio-basic', 'stdio', 'node-ipc', 'socket', 'socket-e
       context: {diagnostics: [], only: ['source.fixAll.xo']},
     });
     const fixAll = sourceActions.find(action => action.kind === 'source.fixAll.xo');
-    t.assert.notStrictEqual(fixAll?.edit?.changes?.[uri]?.[0], undefined);
+    t.assert.ok(fixAll);
+    t.assert.ok(fixAll.edit);
+    t.assert.ok(fixAll.edit.changes);
+    t.assert.ok(fixAll.edit.changes[uri]);
+    t.assert.notStrictEqual(fixAll.edit.changes[uri][0], undefined);
 
     const document = TextDocument.create(uri, 'javascript', 1, originalText);
     const edits = await connection.sendRequest<TextEdit[]>('textDocument/formatting', {

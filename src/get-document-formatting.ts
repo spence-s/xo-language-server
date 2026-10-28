@@ -54,7 +54,7 @@ async function getDocumentFormatting(
   }
 
   const originalText = cachedTextDocument.getText();
-  const report = await this.getLintResults(cachedTextDocument, originalText, true, context);
+  const report = await this.getLintResults(cachedTextDocument, {contents: originalText, fix: true, context});
 
   const output = report.results[0]?.output;
   if (output !== undefined && output !== '' && output !== originalText) {

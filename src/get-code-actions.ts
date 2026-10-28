@@ -13,9 +13,9 @@ import * as utils from './utils.ts';
 
 /**
  * Combines cached fixes, suggestions, and rule-disable edits for XO diagnostics.
- * Binding the server keeps cache access consistent with other document helpers.
+ * Appends to the supplied action array and converts all its actions, including
+ * prebuilt fix-all actions, to versioned edits when the client supports them.
  * Diagnostics from other servers must never receive XO-specific edits.
- * All actions use versioned edits when the client supports documentChanges.
  */
 function getCodeactions(
   this: LintServer,
@@ -26,39 +26,44 @@ function getCodeactions(
   const fixCache = this.documentFixCache.get(textDocument.uri);
   const suggestionsCache = this.documentSuggestionsCache.get(textDocument.uri);
 
-  codeActions.push(...diagnostics
-    .filter(diagnostic => diagnostic.source === 'XO')
-    .flatMap<CodeAction>(diagnostic => {
-      const diagnosticCodeActions: CodeAction[] = [];
+  for (const diagnostic of diagnostics) {
+    if (diagnostic.source !== 'XO') {
+      continue;
+    }
 
-      const edit = fixCache?.get(utils.computeKey(diagnostic));
+    const edit = fixCache?.get(utils.computeKey(diagnostic));
 
-      if (edit) {
-        const range = Range.create(
-          textDocument.positionAt(edit?.edit?.range?.[0]),
-          textDocument.positionAt(edit?.edit?.range?.[1]),
-        );
-        diagnosticCodeActions.push({
-          title: `Fix ${diagnostic.code} with XO`,
-          kind: CodeActionKind.QuickFix,
-          diagnostics: [diagnostic],
-          edit: {
-            changes: {
-              [textDocument.uri]: [
-                TextEdit.replace(
-                  range,
-                  edit.edit.text ?? '',
-                ),
-              ],
-            },
+    if (edit) {
+      const range = Range.create(
+        textDocument.positionAt(edit?.edit?.range?.[0]),
+        textDocument.positionAt(edit?.edit?.range?.[1]),
+      );
+      codeActions.push({
+        title: `Fix ${diagnostic.code} with XO`,
+        kind: CodeActionKind.QuickFix,
+        diagnostics: [diagnostic],
+        edit: {
+          changes: {
+            [textDocument.uri]: [
+              TextEdit.replace(
+                range,
+                edit.edit.text ?? '',
+              ),
+            ],
           },
-        });
-      }
+        },
+      });
+    }
 
-      const suggestions = suggestionsCache?.get(utils.computeKey(diagnostic));
+    const suggestions = suggestionsCache?.get(utils.computeKey(diagnostic));
 
-      if (suggestions) {
-        diagnosticCodeActions.push(...suggestions.map(suggestion => ({
+    if (suggestions) {
+      for (const suggestion of suggestions) {
+        const range = Range.create(
+          textDocument.positionAt(suggestion?.fix?.range?.[0]),
+          textDocument.positionAt(suggestion?.fix?.range?.[1]),
+        );
+        codeActions.push({
           title: `Suggestion ${diagnostic.code}: ${suggestion.desc}`,
           kind: CodeActionKind.QuickFix,
           diagnostics: [diagnostic],
@@ -66,112 +71,89 @@ function getCodeactions(
             changes: {
               [textDocument.uri]: [
                 TextEdit.replace(
-                  Range.create(
-                    textDocument.positionAt(suggestion?.fix?.range?.[0]),
-                    textDocument.positionAt(suggestion?.fix?.range?.[1]),
-                  ),
+                  range,
                   suggestion.fix.text ?? '',
                 ),
               ],
             },
           },
-        })));
-      }
-
-      {
-        const startPosition: Position = {
-          line: diagnostic.range.start.line,
-          character: uinteger.MAX_VALUE,
-        };
-
-        const lineText = textDocument.getText({
-          start: Position.create(diagnostic.range.start.line, 0),
-          end: Position.create(diagnostic.range.start.line, uinteger.MAX_VALUE),
         });
-
-        const newText = lineText.includes('// eslint-disable-line')
-          ? `, ${diagnostic.code}`
-          : ` // eslint-disable-line ${diagnostic.code}`;
-        const changes = [TextEdit.insert(startPosition, newText)];
-
-        const ignoreAction: CodeAction = {
-          title: `Ignore Rule ${diagnostic.code}: Same Line`,
-          kind: CodeActionKind.QuickFix,
-          diagnostics: [diagnostic],
-          edit: {
-            changes: {
-              [textDocument.uri]: changes,
-            },
-          },
-        };
-
-        diagnosticCodeActions.push(ignoreAction);
       }
+    }
 
-      {
-        const ignoreRange = {
-          line: diagnostic.range.start.line,
-          character: 0,
-        };
+    const startPosition: Position = {
+      line: diagnostic.range.start.line,
+      character: uinteger.MAX_VALUE,
+    };
 
-        const lineText = textDocument.getText({
-          start: Position.create(diagnostic.range.start.line, 0),
-          end: Position.create(diagnostic.range.start.line, uinteger.MAX_VALUE),
-        });
+    const lineText = textDocument.getText({
+      start: Position.create(diagnostic.range.start.line, 0),
+      end: Position.create(diagnostic.range.start.line, uinteger.MAX_VALUE),
+    });
 
-        const lineAboveText = textDocument.getText({
-          start: Position.create(diagnostic.range.start.line - 1, 0),
-          end: Position.create(diagnostic.range.start.line - 1, uinteger.MAX_VALUE),
-        });
+    const newText = lineText.includes('// eslint-disable-line')
+      ? `, ${diagnostic.code}`
+      : ` // eslint-disable-line ${diagnostic.code}`;
 
-        const indentation = /^[\t ]*/v.exec(lineText)?.[0] ?? '';
-        const textEdit = lineAboveText.includes('// eslint-disable-next-line')
-          ? TextEdit.insert(
-            Position.create(diagnostic.range.start.line - 1, uinteger.MAX_VALUE),
-            `, ${diagnostic.code}`,
-          )
-          : TextEdit.insert(ignoreRange, `${indentation}// eslint-disable-next-line ${diagnostic.code}\n`);
-        const changes = [textEdit];
+    codeActions.push({
+      title: `Ignore Rule ${diagnostic.code}: Same Line`,
+      kind: CodeActionKind.QuickFix,
+      diagnostics: [diagnostic],
+      edit: {
+        changes: {
+          [textDocument.uri]: [TextEdit.insert(startPosition, newText)],
+        },
+      },
+    });
 
-        const ignoreAction: CodeAction = {
-          title: `Ignore Rule ${diagnostic.code}: Line Above`,
-          kind: CodeActionKind.QuickFix,
-          diagnostics: [diagnostic],
-          edit: {
-            changes: {
-              [textDocument.uri]: changes,
-            },
-          },
-        };
+    const ignoreRange = {
+      line: diagnostic.range.start.line,
+      character: 0,
+    };
 
-        diagnosticCodeActions.push(ignoreAction);
-      }
+    const lineAboveText = textDocument.getText({
+      start: Position.create(diagnostic.range.start.line - 1, 0),
+      end: Position.create(diagnostic.range.start.line - 1, uinteger.MAX_VALUE),
+    });
 
-      {
-        const shebang = textDocument.getText(
-          Range.create(Position.create(0, 0), Position.create(0, 2)),
-        );
+    const indentation = /^[\t ]*/v.exec(lineText)?.[0] ?? '';
+    const textEdit = lineAboveText.includes('// eslint-disable-next-line')
+      ? TextEdit.insert(
+        Position.create(diagnostic.range.start.line - 1, uinteger.MAX_VALUE),
+        `, ${diagnostic.code}`,
+      )
+      : TextEdit.insert(ignoreRange, `${indentation}// eslint-disable-next-line ${diagnostic.code}\n`);
 
-        const line = shebang === '#!' ? 1 : 0;
+    codeActions.push({
+      title: `Ignore Rule ${diagnostic.code}: Line Above`,
+      kind: CodeActionKind.QuickFix,
+      diagnostics: [diagnostic],
+      edit: {
+        changes: {
+          [textDocument.uri]: [textEdit],
+        },
+      },
+    });
 
-        const ignoreFileAction = {
-          title: `Ignore Rule ${diagnostic.code}: Entire File`,
-          kind: CodeActionKind.QuickFix,
-          diagnostics: [diagnostic],
-          edit: {
-            changes: {
-              [textDocument.uri]: [
-                TextEdit.insert(Position.create(line, 0), `/* eslint-disable ${diagnostic.code} */\n`),
-              ],
-            },
-          },
-        };
+    const shebang = textDocument.getText(
+      Range.create(Position.create(0, 0), Position.create(0, 2)),
+    );
 
-        diagnosticCodeActions.push(ignoreFileAction);
-      }
+    const line = shebang === '#!' ? 1 : 0;
 
-      return diagnosticCodeActions;
-    }));
+    codeActions.push({
+      title: `Ignore Rule ${diagnostic.code}: Entire File`,
+      kind: CodeActionKind.QuickFix,
+      diagnostics: [diagnostic],
+      edit: {
+        changes: {
+          [textDocument.uri]: [
+            TextEdit.insert(Position.create(line, 0), `/* eslint-disable ${diagnostic.code} */\n`),
+          ],
+        },
+      },
+    });
+  }
 
   if (this.initializeParams?.capabilities.workspace?.workspaceEdit?.documentChanges) {
     for (const action of codeActions) {

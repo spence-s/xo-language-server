@@ -111,45 +111,31 @@ class LintServer {
 	 */
   constructor() {
     this.getDocumentConfig = getDocumentConfig.bind(this);
-
     this.getDocumentFormatting = getDocumentFormatting.bind(this);
-
     this.getDocumentFolder = getDocumentFolder.bind(this);
-
     this.getLintResults = getLintResults.bind(this);
-
     this.lintDocument = lintDocument.bind(this);
-
     this.lintDocuments = lintDocuments.bind(this);
-
     this.resolveXo = resolveXo.bind(this);
-
     this.reportStatus = reportStatus.bind(this);
 
     autoBind(this);
 
     this.connection = createConnection(ProposedFeatures.all);
-
     this.logger = new Logger(this.connection);
-
     this.documents = new TextDocuments(TextDocument);
-
     /**
 		 * A message queue which allows for async cancellations and
 		 * processing notifications and requests in order
 		 */
     this.queue = new Queue({concurrency: 1, autostart: true});
-
     this.documents.onDidChangeContent(this.handleDocumentsOnDidChangeContent);
     this.documents.onDidClose(this.handleDocumentsOnDidClose);
-
     this.connection.onInitialize(this.handleInitialize);
     this.connection.onInitialized(this.handleInitialized);
     this.connection.onShutdown(this.handleShutdown);
     this.connection.onExit(this.exit);
-
     this.connection.onDidChangeConfiguration(this.handleDidChangeConfiguration);
-
     /**
 		 * handle document formatting requests
 		 * - the built in "allFixes" request does not depend on configuration

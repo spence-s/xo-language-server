@@ -71,6 +71,47 @@ async function createServer(t: TestContext, hasConfigurationSupport = false) {
   };
 }
 
+for (const supportsDocumentChanges of [true, false, undefined]) {
+  for (const kind of ['quickfix', 'source.fixAll', 'source.fixAll.xo']) {
+    /**
+     * Negotiate at the response boundary so every action retains its exact edits,
+     * while only capable clients receive the originating document version.
+     */
+    void test(`${kind} edit versioning with documentChanges=${supportsDocumentChanges}`, async (t: TestContext) => {
+      const {server, document, diagnostics} = await createServer(t);
+      TextDocument.update(document, [{text: 'abcdef'}], 7);
+      await server.lintDocument(document);
+      const diagnostic = diagnostics.mock.calls[0]!.arguments[0]!.diagnostics[0]!;
+      const parameters = {
+        textDocument: {uri: document.uri},
+        range: diagnostic.range,
+        context: {diagnostics: [diagnostic], only: [kind]},
+      };
+      const legacyActions = await server.handleCodeActionRequest(parameters);
+      t.assert.ok(legacyActions);
+      // Quick fixes include an auto-fix, a suggestion, and all three suppressions.
+      t.assert.strictEqual(legacyActions.length, kind === 'quickfix' ? 5 : 1);
+      const expectedActions = structuredClone(legacyActions);
+      if (supportsDocumentChanges) {
+        for (const action of expectedActions) {
+          action.edit = {
+            documentChanges: [{
+              textDocument: {uri: document.uri, version: 7},
+              edits: action.edit!.changes![document.uri]!,
+            }],
+          };
+        }
+      }
+
+      server.initializeParams!.capabilities = {
+        workspace: {workspaceEdit: supportsDocumentChanges === undefined ? {} : {documentChanges: supportsDocumentChanges}},
+      };
+      const actions = await server.handleCodeActionRequest(parameters);
+      t.assert.deepStrictEqual(actions, expectedActions);
+    });
+  }
+}
+
 for (const scenario of ['close', 'reopen', 'configuration', 'late-failure']) {
   /**
    * Holds one lint across a lifecycle transition. Neither a successful obsolete

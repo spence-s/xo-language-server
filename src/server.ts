@@ -31,7 +31,7 @@ import type {
   RemoteConsole,
   ServerCapabilities,
 } from 'vscode-languageserver';
-import {QuickFixCodeActionsBuilder} from './code-actions-builder.ts';
+import getCodeactions from './get-code-actions.ts';
 import getDocumentConfig from './get-document-config.ts';
 import getDocumentFormatting from './get-document-formatting.ts';
 import getDocumentFolder from './get-document-folder.ts';
@@ -53,6 +53,7 @@ class LintServer {
   readonly documents: TextDocuments<TextDocument>;
   readonly queue: Queue;
   logger: Logger;
+  getCodeactions: typeof getCodeactions;
   getDocumentConfig: typeof getDocumentConfig;
   getDocumentFormatting: typeof getDocumentFormatting;
   getDocumentFolder: typeof getDocumentFolder;
@@ -114,6 +115,7 @@ class LintServer {
     this.getDocumentFormatting = getDocumentFormatting.bind(this);
     this.getDocumentFolder = getDocumentFolder.bind(this);
     this.getLintResults = getLintResults.bind(this);
+    this.getCodeactions = getCodeactions.bind(this);
     this.lintDocument = lintDocument.bind(this);
     this.lintDocuments = lintDocuments.bind(this);
     this.resolveXo = resolveXo.bind(this);
@@ -412,6 +414,8 @@ class LintServer {
 	 * configuration lookup or queueing, including actions that can run XO fixing.
 	 * Capture state before queueing: incoming diagnostic positions belong to that
 	 * document version, not whichever version exists when the handler executes.
+	 * Version edits for capable clients so actions cannot silently target later
+	 * document contents after this response has left the server.
 	 */
   async handleCodeActionRequest(
     parameters: CodeActionParams,
@@ -485,23 +489,17 @@ class LintServer {
             codeActions.push(codeAction);
           }
 
-          if (context.only === undefined || context.only.includes(CodeActionKind.QuickFix)) {
-            const codeActionBuilder = new QuickFixCodeActionsBuilder(
-              document,
-              context.diagnostics,
-              this.documentFixCache.get(document.uri),
-              this.documentSuggestionsCache.get(document.uri),
-            );
-            codeActions.push(...codeActionBuilder.build());
-          }
-
           if (this.documents.get(document.uri) !== document || document.version !== version || this.configurationRevision !== revision) {
             this.logger.debug(`Discarding obsolete code actions: ${document.uri} v${version} revision ${revision}`);
             resolve([]);
             return;
           }
 
-          resolve(codeActions);
+          const diagnostics = context.only === undefined || context.only.includes(CodeActionKind.QuickFix)
+            ? context.diagnostics
+            : [];
+
+          resolve(this.getCodeactions(document, diagnostics, codeActions));
         } catch (error: unknown) {
           const failure = error instanceof Error ? error : new Error(String(error));
           if (

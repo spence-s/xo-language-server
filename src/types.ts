@@ -1,6 +1,6 @@
 import type {TextDocument} from 'vscode-languageserver-textdocument';
 import type {TextEdit} from 'vscode-languageserver/node';
-import type {ESLint, Rule, Linter} from 'eslint';
+import type {ESLint, Rule} from 'eslint';
 
 export type XoLintResult = {
   errorCount: number;

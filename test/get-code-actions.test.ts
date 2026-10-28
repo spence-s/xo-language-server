@@ -8,7 +8,8 @@ import {
   DiagnosticSeverity,
   CodeActionKind,
 } from 'vscode-languageserver';
-import {QuickFixCodeActionsBuilder} from '../src/code-actions-builder.ts';
+import getCodeactions from '../src/get-code-actions.ts';
+import type LintServer from '../src/server.ts';
 
 const testTextDocument: TextDocument = TextDocument.create(
   'file:///test.ts',
@@ -17,9 +18,14 @@ const testTextDocument: TextDocument = TextDocument.create(
   'const foo = 1;\nconst bar = 2;\n',
 );
 
-void describe('QuickFixCodeActionsBuilder:', () => {
+const server = {
+  documentFixCache: new Map(),
+  documentSuggestionsCache: new Map(),
+} as unknown as LintServer;
+
+void describe('getCodeactions:', () => {
   void test('Server is a function', (t: TestContext) => {
-    t.assert.strictEqual(typeof QuickFixCodeActionsBuilder, 'function');
+    t.assert.strictEqual(typeof getCodeactions, 'function');
   });
 
   void test('ignores non xo code actions', (t: TestContext) => {
@@ -31,14 +37,7 @@ void describe('QuickFixCodeActionsBuilder:', () => {
       'non-xo',
     );
 
-    const builder = new QuickFixCodeActionsBuilder(
-      testTextDocument,
-      [diagnostic],
-      undefined,
-      undefined,
-    );
-
-    const codeAction = builder.build();
+    const codeAction = getCodeactions.call(server, testTextDocument, [diagnostic]);
 
     t.assert.deepStrictEqual(codeAction, []);
   });
@@ -52,14 +51,8 @@ void describe('QuickFixCodeActionsBuilder:', () => {
       'XO',
     );
 
-    const builder = new QuickFixCodeActionsBuilder(
-      testTextDocument,
-      [diagnostic],
-      undefined,
-      undefined,
-    );
     void test('Creates ignore same line code action', (t: TestContext) => {
-      const codeActions = builder.build();
+      const codeActions = getCodeactions.call(server, testTextDocument, [diagnostic]);
       t.assert.strictEqual(Array.isArray(codeActions) && codeActions.length === 3, true);
       const codeAction = codeActions.find(
         action => action.title === `Ignore Rule ${diagnostic.code}: Same Line`,
@@ -72,7 +65,7 @@ void describe('QuickFixCodeActionsBuilder:', () => {
     });
 
     void test('Creates ignore line above code action', (t: TestContext) => {
-      const codeActions = builder.build();
+      const codeActions = getCodeactions.call(server, testTextDocument, [diagnostic]);
       const codeAction = codeActions.find(
         action => action.title === `Ignore Rule ${diagnostic.code}: Line Above`,
       );
@@ -84,7 +77,7 @@ void describe('QuickFixCodeActionsBuilder:', () => {
     });
 
     void test('Creates ignore entire file code action', (t: TestContext) => {
-      const codeActions = builder.build();
+      const codeActions = getCodeactions.call(server, testTextDocument, [diagnostic]);
       const codeAction = codeActions.find(
         action => action.title === `Ignore Rule ${diagnostic.code}: Entire File`,
       );

@@ -138,17 +138,20 @@ void test('document work waits for the initialized notification', async (t: Test
   t.assert.strictEqual(server.isInitialized, false);
   server.handleInitialized();
   t.assert.strictEqual(server.isInitialized, false);
-  await server.handleInitialize({processId: null, rootUri: null, capabilities: {}});
+  await server.handleInitialize({
+    processId: null, rootUri: null, capabilities: {}, initializationOptions: {enable: true},
+  });
   t.assert.strictEqual(server.isInitialized, false);
 
   await server.lintDocuments([document]);
   server.handleDocumentsOnDidChangeContent({document});
-  await server.handleDidChangeConfiguration({settings: {}});
+  await server.handleDidChangeConfiguration({settings: {xo: {enable: false}}});
   await server.handleDocumentsOnDidClose({document});
   t.assert.strictEqual(configuration.mock.callCount(), 0);
   t.assert.strictEqual(diagnostics.mock.callCount(), 0);
   t.assert.strictEqual(queued.mock.callCount(), 0);
   t.assert.strictEqual(server.configurationCache.get(document.uri)?.enable, true);
+  t.assert.deepStrictEqual(server.fallbackSettings, {enable: true});
 
   server.handleInitialized();
   server.handleInitialized();

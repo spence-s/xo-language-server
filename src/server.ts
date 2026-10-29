@@ -103,6 +103,11 @@ class LintServer {
   initializeParams?: InitializeParams;
 
   /**
+   * Clients without configuration requests replace these settings via notifications.
+   */
+  fallbackSettings: unknown;
+
+  /**
    * Normal document work is permitted only after the client confirms that it
    * received the initialize response with the initialized notification.
    */
@@ -203,7 +208,8 @@ class LintServer {
 
   /**
    * Advertises implemented features using the client's supported LSP shapes and
-   * retains initialization parameters for later client-aware behavior. Static
+   * retains startup settings as the fallback for clients without configuration
+   * requests, alongside initialization parameters for client-aware behavior. Static
    * registration does not require dynamicRegistration support. Code actions need
    * literal support because this server returns edits, not executable commands.
    * Workspace folders are not advertised because project discovery is per document.
@@ -237,6 +243,7 @@ class LintServer {
     }
 
     this.initializeParams = parameters;
+    this.fallbackSettings = parameters.initializationOptions;
     return {
       capabilities,
       serverInfo: {
@@ -263,12 +270,26 @@ class LintServer {
 	 * Invalidates editor settings and resolved XO modules before relinting every
 	 * open document. In particular, `xo.path` can select a different module, so
 	 * retaining the old module cache across a settings notification is unsafe.
+	 * Clients without configuration requests supply replacement XO settings here;
+	 * malformed sections must not overwrite their last valid settings.
 	 * Notifications received before the handshake completes have no side effects.
 	 */
   async handleDidChangeConfiguration(parameters: DidChangeConfigurationParams) {
     // Drop premature notifications before configuration, queue, or protocol side effects.
     if (!this.isInitialized) {
       return;
+    }
+
+    if (!this.initializeParams?.capabilities.workspace?.configuration) {
+      const settings = parameters.settings as unknown;
+      if (settings !== null && typeof settings === 'object' && !Array.isArray(settings) && 'xo' in settings) {
+        const section: unknown = settings.xo;
+        if (section !== null && (typeof section !== 'object' || Array.isArray(section))) {
+          this.logger.error(new TypeError('The xo configuration section must be an object.'));
+        } else {
+          this.fallbackSettings = section;
+        }
+      }
     }
 
     this.configurationRevision++;

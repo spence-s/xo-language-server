@@ -102,10 +102,31 @@ For example, a client settings object can contain:
 }
 ```
 
-Clients without `workspace.configuration` can send this same object through
-`initializationOptions` and subsequently through
-`workspace/didChangeConfiguration.params.settings`. The server does not send
-configuration requests to clients that do not support them.
+Clients without `workspace.configuration` supply the XO section directly through
+`initializationOptions`:
+
+```json
+{"initializationOptions": {"enable": true, "format": {"enable": true}}}
+```
+
+After initialization, these clients can replace their settings through
+`workspace/didChangeConfiguration` using a namespaced `xo` section:
+
+```json
+{"settings": {"xo": {"enable": false}}}
+```
+
+Each supplied `settings.xo` replaces the previous XO settings; it is not a partial
+merge. Omitted options return to their defaults, including formatting being disabled.
+An empty or null XO section resets all options to defaults. A notification without
+an `xo` section retains the current settings. Malformed XO sections (such as a
+boolean, string, or array) are logged and leave the previous settings unchanged.
+Changes invalidate cached diagnostics and edits and relint open documents.
+
+The server does not send configuration requests to clients that do not support
+them. Clients advertising `workspace.configuration` continue to supply
+resource-scoped settings through configuration requests; notification payloads do
+not override those settings.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |

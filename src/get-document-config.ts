@@ -6,7 +6,8 @@ import type LintServer from './server.ts';
  * Resolves and caches editor settings for a document without relying on a
  * particular editor's extension manifest. Configuration-capable clients can
  * return per-resource settings; other clients use initialization/notification
- * settings. Missing or null sections use defaults, while explicit false values
+ * settings retained separately from the original initialization parameters.
+ * Missing or null sections use defaults, while explicit false values
  * continue to disable linting or formatting. Formatting remains opt-in. Pending
  * lookups cannot refill caches invalidated by a newer configuration revision.
  */
@@ -27,7 +28,7 @@ async function getDocumentConfig(
       scopeUri: document.uri,
       section: 'xo',
     })
-    : this.initializeParams?.initializationOptions;
+    : this.fallbackSettings;
 
   if (response !== undefined && response !== null
     && (typeof response !== 'object' || Array.isArray(response))) {

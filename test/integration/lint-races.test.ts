@@ -267,6 +267,107 @@ for (const request of ['formatting', 'source-fix-all', 'all-fixes']) {
   }
 }
 
+const fallbackStartupSettings = {
+  enable: false, format: {enable: true}, path: 'startup-xo', options: {semicolon: false},
+};
+const fallbackDefaults = {enable: true, format: {enable: false}};
+
+for (const {name, settings, expected, errorCount} of [
+  {
+    name: 'replace rather than merge', settings: {xo: {enable: true}}, expected: fallbackDefaults, errorCount: 0,
+  },
+  {
+    name: 'replace module and rule options', settings: {xo: {enable: false, path: 'new-xo', options: {semicolon: true}}}, expected: {
+      enable: false, format: {enable: false}, path: 'new-xo', options: {semicolon: true},
+    }, errorCount: 0,
+  },
+  {
+    name: 'reset with empty section', settings: {xo: {}}, expected: fallbackDefaults, errorCount: 0,
+  },
+  {
+    name: 'reset with null section', settings: {xo: null}, expected: fallbackDefaults, errorCount: 0,
+  },
+  {
+    name: 'retain settings without XO section', settings: {other: {enable: true}}, expected: fallbackStartupSettings, errorCount: 0,
+  },
+  {
+    name: 'reject boolean section', settings: {xo: false}, expected: fallbackStartupSettings, errorCount: 1,
+  },
+  {
+    name: 'reject string section', settings: {xo: 'invalid'}, expected: fallbackStartupSettings, errorCount: 1,
+  },
+  {
+    name: 'reject numeric section', settings: {xo: 42}, expected: fallbackStartupSettings, errorCount: 1,
+  },
+  {
+    name: 'reject array section', settings: {xo: []}, expected: fallbackStartupSettings, errorCount: 1,
+  },
+]) {
+  /**
+   * Drive notifications through the real settings cache and relint queue so
+   * replacement, reset, and error handling also govern published diagnostics.
+   */
+  void test(`fallback configuration notifications ${name}`, async (t: TestContext) => {
+    const {server, document, diagnostics} = await createServer(t);
+    await server.handleInitialize({
+      processId: null, rootUri: null, capabilities: {}, initializationOptions: fallbackStartupSettings,
+    });
+    server.configurationCache.clear();
+    const configuration = t.mock.method(server.connection.workspace, 'getConfiguration', async () => ({}));
+    const errors = t.mock.method(server.logger, 'error', () => undefined);
+    t.assert.deepStrictEqual(await server.getDocumentConfig(document), fallbackStartupSettings);
+    const finished = new Promise<void>(resolve => {
+      server.queue.addEventListener('end', () => {
+        resolve();
+      }, {once: true});
+    });
+    await server.handleDidChangeConfiguration({settings});
+    await finished;
+
+    t.assert.deepStrictEqual(await server.getDocumentConfig(document), expected);
+    t.assert.strictEqual(diagnostics.mock.calls.at(-1)!.arguments[0]!.diagnostics.length, expected.enable ? 1 : 0);
+    t.assert.strictEqual(configuration.mock.callCount(), 0);
+    t.assert.strictEqual(errors.mock.callCount(), errorCount);
+    t.assert.deepStrictEqual(server.initializeParams!.initializationOptions, fallbackStartupSettings);
+  });
+}
+
+/**
+ * Replacing fallback settings while XO is pending must invalidate its entire
+ * context, not just the settings cache, before the disabled relint runs.
+ */
+void test('fallback disable notification discards pending lint diagnostics and edits', {timeout: 5000}, async (t: TestContext) => {
+  const {server, document, diagnostics, logs} = await createServer(t);
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  t.after(() => {
+    release.resolve();
+  });
+  t.mock.method(server, 'getLintResults', async () => {
+    started.resolve();
+    await release.promise;
+    return report;
+  });
+  const finished = new Promise<void>(resolve => {
+    server.queue.addEventListener('end', () => {
+      resolve();
+    }, {once: true});
+  });
+  server.handleDocumentsOnDidChangeContent({document});
+  await started.promise;
+  await server.handleDidChangeConfiguration({settings: {xo: {enable: false}}});
+  release.resolve();
+  await finished;
+
+  t.assert.deepStrictEqual(diagnostics.mock.calls.map(call => call.arguments[0]!.diagnostics), [[]]);
+  t.assert.strictEqual(server.documentFixCache.get(document.uri)?.size, 0);
+  t.assert.strictEqual(server.documentSuggestionsCache.get(document.uri)?.size, 0);
+  t.assert.deepStrictEqual(server.documentDiagnosticsCache.get(document.uri)?.diagnostics, []);
+  const config = await server.getDocumentConfig(document);
+  t.assert.strictEqual(config.enable, false);
+  t.assert.ok(logs.mock.calls.some(call => String(call.arguments[0]).includes('Discarding obsolete lint result')));
+});
+
 /**
  * An older settings response must not overwrite a cache cleared and refilled by
  * a configuration notification while that response was pending.

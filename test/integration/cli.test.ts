@@ -76,8 +76,8 @@ for (const transport of ['stdio-basic', 'stdio', 'node-ipc', 'socket', 'socket-e
    * VS Code defaults over every library transport, and source fix-all must not require
    * client diagnostics. The client declares literal code-action support because
    * the server returns edits directly instead of legacy executable commands.
-   * Clients without workspace/configuration use startup options; configuration
-   * notifications invalidate caches but do not replace those startup options.
+   * Clients without workspace/configuration replace startup options through
+   * notifications; capable clients keep using resource-scoped configuration.
    * Cleanup always terminates the process and removes the temporary workspace.
    */
   void test(`${transport} CLI lint/fix/format lifecycle (workspace/configuration=${isSupportsConfiguration})`, {timeout: 30_000}, async (t: TestContext) => {
@@ -231,14 +231,39 @@ for (const transport of ['stdio-basic', 'stdio', 'node-ipc', 'socket', 'socket-e
       settings: {xo: {enable: false}},
     });
     const cleared = await clearedPromise;
-    // Without configuration requests, notification payloads do not replace
-    // initializationOptions. Relinting must keep the startup configuration.
-    t.assert.deepStrictEqual(cleared.diagnostics, isSupportsConfiguration ? [] : published.diagnostics);
+    t.assert.deepStrictEqual(cleared.diagnostics, []);
 
     const disabledEdits = await connection.sendRequest<TextEdit[]>('textDocument/formatting', {
       textDocument: {uri}, options: {tabSize: 2, insertSpaces: true},
     });
-    t.assert.deepStrictEqual(disabledEdits, isSupportsConfiguration ? [] : edits);
+    t.assert.deepStrictEqual(disabledEdits, []);
+    const disabledActions = await connection.sendRequest('textDocument/codeAction', {
+      textDocument: {uri},
+      range: diagnostic.range,
+      context: {diagnostics: published.diagnostics, only: ['quickfix', 'source.fixAll.xo']},
+    });
+    t.assert.strictEqual(disabledActions, null);
+
+    const restoredPromise = new Promise<PublishDiagnosticsParams>(resolve => {
+      connection.onNotification('textDocument/publishDiagnostics', resolve);
+    });
+    isEnabled = true;
+    await connection.sendNotification('workspace/didChangeConfiguration', {
+      // Capable clients must ignore this conflicting notification value.
+      settings: {xo: {enable: !isSupportsConfiguration, format: {enable: true}}},
+    });
+    const restored = await restoredPromise;
+    t.assert.deepStrictEqual(restored.diagnostics, published.diagnostics);
+    const restoredEdits = await connection.sendRequest<TextEdit[]>('textDocument/formatting', {
+      textDocument: {uri}, options: {tabSize: 2, insertSpaces: true},
+    });
+    t.assert.deepStrictEqual(restoredEdits, edits);
+    const restoredActions = await connection.sendRequest<CodeAction[]>('textDocument/codeAction', {
+      textDocument: {uri},
+      range: diagnostic.range,
+      context: {diagnostics: restored.diagnostics, only: ['quickfix']},
+    });
+    t.assert.ok(restoredActions.some(action => action.edit && action.title.startsWith('Fix ')));
 
     await connection.sendNotification('textDocument/didClose', {textDocument: {uri}});
     const closedEdits = await connection.sendRequest<TextEdit[]>('textDocument/formatting', {

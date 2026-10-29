@@ -14,17 +14,15 @@ export async function lintDocument(
   this: LintServer,
   document: TextDocument,
   openDocument = this.documents.get(document.uri),
-  revision = this.configurationRevision,
+  revision = this.cacheManager.configurationRevision,
 ): Promise<void> {
   const {uri, version} = document;
-  if (openDocument === undefined || this.documents.get(uri) !== openDocument || openDocument.version !== version || this.configurationRevision !== revision) {
+  if (openDocument === undefined || this.documents.get(uri) !== openDocument || openDocument.version !== version || this.cacheManager.configurationRevision !== revision) {
     this.logger.debug(`Skipping obsolete lint: ${uri} v${version}`);
     return;
   }
 
-  this.documentFixCache.delete(uri);
-  this.documentSuggestionsCache.delete(uri);
-  this.documentDiagnosticsCache.delete(uri);
+  this.cacheManager.deleteUriCaches(uri);
   this.logger.debug(`Lint started: ${uri} v${version} revision ${revision}`);
   let diagnostics: Diagnostic[] = [];
   let failure: Error | undefined;
@@ -89,14 +87,14 @@ export async function lintDocument(
   }
 
   // Synchronization and configuration notifications run outside the lint queue.
-  if (this.documents.get(uri) !== openDocument || openDocument.version !== version || this.configurationRevision !== revision) {
+  if (this.documents.get(uri) !== openDocument || openDocument.version !== version || this.cacheManager.configurationRevision !== revision) {
     this.logger.debug(`Discarding obsolete lint result: ${uri} v${version} revision ${revision}`);
     return;
   }
 
-  this.documentFixCache.set(uri, fixes);
-  this.documentSuggestionsCache.set(uri, suggestions);
-  this.documentDiagnosticsCache.set(uri, {
+  this.cacheManager.documentFixCache.set(uri, fixes);
+  this.cacheManager.documentSuggestionsCache.set(uri, suggestions);
+  this.cacheManager.documentDiagnosticsCache.set(uri, {
     document: openDocument, version, revision, diagnostics,
   });
   if (failure !== undefined) {

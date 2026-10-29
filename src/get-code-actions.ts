@@ -24,13 +24,13 @@ function getCodeactions(
   diagnostics: Diagnostic[],
   codeActions: CodeAction[] = [],
 ): CodeAction[] {
-  const fixCache = this.documentFixCache.get(textDocument.uri);
-  const suggestionsCache = this.documentSuggestionsCache.get(textDocument.uri);
+  const fixCache = this.cacheManager.documentFixCache.get(textDocument.uri);
+  const suggestionsCache = this.cacheManager.documentSuggestionsCache.get(textDocument.uri);
+  const cached = this.cacheManager.documentDiagnosticsCache.get(textDocument.uri);
 
-  const cached = this.documentDiagnosticsCache.get(textDocument.uri);
   const currentDiagnostics = cached?.document === textDocument
     && cached.version === textDocument.version
-    && cached.revision === this.configurationRevision
+    && cached.revision === this.cacheManager.configurationRevision
     ? cached.diagnostics
     : [];
 

@@ -14,7 +14,7 @@ import type LintServer from './server.ts';
  * resolutions cannot refill caches invalidated by newer configuration settings.
  */
 async function resolveXo(this: LintServer, document: TextDocument): Promise<ResolvedXo> {
-  const revision = this.configurationRevision;
+  const revision = this.cacheManager.configurationRevision;
   const [{uri: folderUri = ''} = {}, config] = await Promise.all([
     this.getDocumentFolder(document),
     this.getDocumentConfig(document),
@@ -23,7 +23,7 @@ async function resolveXo(this: LintServer, document: TextDocument): Promise<Reso
 
   const xoCacheKey = path.dirname(document.uri);
 
-  const cachedXo = this.xoCache.get(xoCacheKey);
+  const cachedXo = this.cacheManager.xoCache.get(xoCacheKey);
 
   if (typeof cachedXo?.xo.lintText === 'function') {
     return cachedXo;
@@ -48,8 +48,8 @@ async function resolveXo(this: LintServer, document: TextDocument): Promise<Reso
 
   const resolvedXo = {xo, version};
   // A notification may have invalidated this lookup while it was awaiting I/O.
-  if (revision === this.configurationRevision) {
-    this.xoCache.set(xoCacheKey, resolvedXo);
+  if (revision === this.cacheManager.configurationRevision) {
+    this.cacheManager.xoCache.set(xoCacheKey, resolvedXo);
   } else {
     this.logger.debug(`Discarding obsolete XO module cache fill: ${document.uri} revision ${revision}`);
   }

@@ -133,7 +133,7 @@ void test('document work waits for the initialized notification', async (t: Test
   const diagnostics = t.mock.method(server.connection, 'sendDiagnostics');
   const queued = t.mock.method(server.queue, 'push');
   const document = TextDocument.create('file:///example.js', 'javascript', 1, 'const x = 1;');
-  server.configurationCache.set(document.uri, {enable: true});
+  server.cacheManager.configurationCache.set(document.uri, {enable: true});
 
   t.assert.strictEqual(server.isInitialized, false);
   server.handleInitialized();
@@ -150,7 +150,7 @@ void test('document work waits for the initialized notification', async (t: Test
   t.assert.strictEqual(configuration.mock.callCount(), 0);
   t.assert.strictEqual(diagnostics.mock.callCount(), 0);
   t.assert.strictEqual(queued.mock.callCount(), 0);
-  t.assert.strictEqual(server.configurationCache.get(document.uri)?.enable, true);
+  t.assert.strictEqual(server.cacheManager.configurationCache.get(document.uri)?.enable, true);
   t.assert.deepStrictEqual(server.fallbackSettings, {enable: true});
 
   server.handleInitialized();

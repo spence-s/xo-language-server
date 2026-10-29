@@ -29,7 +29,7 @@ export function reportStatus(this: LintServer, uri: string, error?: Error): void
     this.logger.error(error);
   }
 
-  const scopeUri = this.foldersCache.get(path.dirname(uri))?.uri ?? uri;
+  const scopeUri = this.cacheManager.foldersCache.get(path.dirname(uri))?.uri ?? uri;
   const previous = this.statusErrors.get(scopeUri);
   if (previous === error?.message) {
     return;

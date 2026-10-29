@@ -1,6 +1,7 @@
 import {describe, test, type TestContext} from 'node:test';
 import {Range} from 'vscode-languageserver';
 import {TextDocument} from 'vscode-languageserver-textdocument';
+import {CacheManager} from '../src/cache-manager.ts';
 import getDocumentFormatting from '../src/get-document-formatting.ts';
 import type LintServer from '../src/server.ts';
 import type {XoFix} from '../src/types.ts';
@@ -28,12 +29,14 @@ void describe('getDocumentFormatting', () => {
     const uri = 'file:///test.js';
     const document = TextDocument.create(uri, 'javascript', 1, 'abcdef');
     const getLintResults = t.mock.fn();
+    const cacheManager = new CacheManager();
+    cacheManager.documentFixCache.set(uri, new Map([
+      ['first', createFix(0, 1, 'A')],
+      ['second', createFix(3, 4, 'D')],
+    ]));
     const server = {
       documents: new Map([[uri, document]]),
-      documentFixCache: new Map([[uri, new Map([
-        ['first', createFix(0, 1, 'A')],
-        ['second', createFix(3, 4, 'D')],
-      ])]]),
+      cacheManager,
       getLintResults,
       logger: {warn: t.mock.fn()},
     } as unknown as LintServer;
@@ -62,12 +65,14 @@ void describe('getDocumentFormatting', () => {
     ) => ({
       results: [{output: 'XYef'}],
     }));
+    const cacheManager = new CacheManager();
+    cacheManager.documentFixCache.set(uri, new Map([
+      ['first', createFix(0, 3, 'X')],
+      ['second', createFix(2, 4, 'Y')],
+    ]));
     const server = {
       documents: new Map([[uri, document]]),
-      documentFixCache: new Map([[uri, new Map([
-        ['first', createFix(0, 3, 'X')],
-        ['second', createFix(2, 4, 'Y')],
-      ])]]),
+      cacheManager,
       getLintResults,
       logger: {warn: t.mock.fn()},
     } as unknown as LintServer;
@@ -96,12 +101,14 @@ void describe('getDocumentFormatting', () => {
       _document: TextDocument,
       _options?: Parameters<LintServer['getLintResults']>[1],
     ) => ({results: [{}]}));
+    const cacheManager = new CacheManager();
+    cacheManager.documentFixCache.set(uri, new Map([
+      ['first', createFix(0, 3, 'X')],
+      ['second', createFix(2, 4, 'Y')],
+    ]));
     const server = {
       documents: new Map([[uri, document]]),
-      documentFixCache: new Map([[uri, new Map([
-        ['first', createFix(0, 3, 'X')],
-        ['second', createFix(2, 4, 'Y')],
-      ])]]),
+      cacheManager,
       getLintResults,
       logger: {warn: t.mock.fn()},
     } as unknown as LintServer;
@@ -122,12 +129,14 @@ void describe('getDocumentFormatting', () => {
     const uri = 'file:///test.js';
     const document = TextDocument.create(uri, 'javascript', 1, 'abcdef');
     const getLintResults = t.mock.fn();
+    const cacheManager = new CacheManager();
+    cacheManager.documentFixCache.set(uri, new Map([
+      ['first', createFix(0, 3, 'X')],
+      ['second', createFix(2, 4, 'Y')],
+    ]));
     const server = {
       documents: new Map([[uri, document]]),
-      documentFixCache: new Map([[uri, new Map([
-        ['first', createFix(0, 3, 'X')],
-        ['second', createFix(2, 4, 'Y')],
-      ])]]),
+      cacheManager,
       getLintResults,
       logger: {warn: t.mock.fn()},
     } as unknown as LintServer;

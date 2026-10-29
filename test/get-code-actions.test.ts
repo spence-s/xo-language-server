@@ -8,6 +8,7 @@ import {
   DiagnosticSeverity,
   CodeActionKind,
 } from 'vscode-languageserver';
+import {CacheManager} from '../src/cache-manager.ts';
 import getCodeactions from '../src/get-code-actions.ts';
 import type LintServer from '../src/server.ts';
 
@@ -19,10 +20,7 @@ const testTextDocument: TextDocument = TextDocument.create(
 );
 
 const server = {
-  documentFixCache: new Map(),
-  documentSuggestionsCache: new Map(),
-  documentDiagnosticsCache: new Map(),
-  configurationRevision: 0,
+  cacheManager: new CacheManager(),
 } as unknown as LintServer;
 
 void describe('getCodeactions:', () => {
@@ -53,10 +51,10 @@ void describe('getCodeactions:', () => {
       'XO',
     );
 
-    server.documentDiagnosticsCache.set(testTextDocument.uri, {
+    server.cacheManager.documentDiagnosticsCache.set(testTextDocument.uri, {
       document: testTextDocument,
       version: testTextDocument.version,
-      revision: server.configurationRevision,
+      revision: server.cacheManager.configurationRevision,
       diagnostics: [diagnostic],
     });
 

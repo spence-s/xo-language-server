@@ -55,7 +55,7 @@ void describe('Server lint flow', () => {
     await server.handleInitialize({processId: null, rootUri: null, capabilities: {}});
     server.handleInitialized();
     Object.defineProperty(server, 'documents', {value: documents});
-    server.configurationCache.set(uri, {
+    server.cacheManager.configurationCache.set(uri, {
       enable: true,
       format: {enable: true},
       path: path.join(originalWorkingDirectory, 'node_modules/xo/dist/index.js'),
@@ -209,7 +209,7 @@ void test('XO linting and fixing use workspace paths without changing process cw
       writeFile(filePath, 'console.log("test");\n'),
     ]);
     const document = TextDocument.create(URI.file(filePath).toString(), 'javascript', 1, 'console.log("test");\n');
-    server.configurationCache.set(document.uri, {enable: true, path: path.join(cwd, 'node_modules/xo/dist/index.js')});
+    server.cacheManager.configurationCache.set(document.uri, {enable: true, path: path.join(cwd, 'node_modules/xo/dist/index.js')});
     return document;
   }));
   Object.defineProperty(server, 'documents', {value: new Map(documents.map(document => [document.uri, document]))});

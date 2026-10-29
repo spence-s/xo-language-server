@@ -67,15 +67,15 @@ void test('XO failures log errors and publish project status without capability 
   t.assert.strictEqual(popups.mock.callCount(), 0);
 
   // Disabled and skipped documents must not clear a project failure.
-  server.configurationCache.set(document.uri, {enable: false});
+  server.cacheManager.configurationCache.set(document.uri, {enable: false});
   await server.lintDocument(document);
   t.assert.strictEqual(notifications.mock.callCount(), 1);
   initializationOptions.validate = [];
-  server.configurationCache.clear();
+  server.cacheManager.configurationCache.clear();
   await server.lintDocument(document);
   t.assert.strictEqual(notifications.mock.callCount(), 1);
   initializationOptions.validate = ['javascript'];
-  server.configurationCache.clear();
+  server.cacheManager.configurationCache.clear();
 
   const resolve = t.mock.method(server, 'resolveXo', async () => ({
     version: '5.0.0', xo: {
@@ -103,7 +103,7 @@ void test('XO failures log errors and publish project status without capability 
     throw 'unexpected failure'; // eslint-disable-line @typescript-eslint/only-throw-error
   });
   await t.assert.rejects(server.handleAllFixesRequest({textDocument: document}), /unexpected failure/v);
-  server.configurationCache.clear();
+  server.cacheManager.configurationCache.clear();
   await t.assert.rejects(server.handleDocumentFormattingRequest({textDocument: document, options: {tabSize: 2, insertSpaces: true}}, {isCancellationRequested: false} as never), /unexpected failure/v);
   const count = notifications.mock.callCount();
   await t.assert.rejects(

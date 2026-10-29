@@ -12,8 +12,8 @@ import type LintServer from './server.ts';
 async function getDocumentFolder(this: LintServer, document: TextDocument) {
   const documentDirUri = path.dirname(document.uri);
   // check for cached folder
-  if (this.foldersCache.has(documentDirUri)) {
-    return this.foldersCache.get(documentDirUri);
+  if (this.cacheManager.foldersCache.has(documentDirUri)) {
+    return this.cacheManager.foldersCache.get(documentDirUri);
   }
 
   const documentPath = uriToPath(document.uri);
@@ -23,7 +23,7 @@ async function getDocumentFolder(this: LintServer, document: TextDocument) {
   const folder = pkgPath !== undefined && pkgPath !== ''
     ? {uri: pathToUri(path.dirname(pkgPath))}
     : {};
-  this.foldersCache.set(documentDirUri, folder);
+  this.cacheManager.foldersCache.set(documentDirUri, folder);
   return folder;
 }
 

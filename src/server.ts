@@ -39,15 +39,10 @@ import getDocumentFolder from './get-document-folder.ts';
 import getLintResults from './get-lint-results.ts';
 import {lintDocument, lintDocuments} from './lint-document.ts';
 import {Logger} from './logger.ts';
+import {CacheManager} from './cache-manager.ts';
 import resolveXo from './resolve-xo.ts';
 import {reportStatus} from './report-status.ts';
-import type {
-  XoConfig,
-  DocumentFix,
-  ResolvedXo,
-  XoFix,
-  Linter,
-} from './types.ts';
+import type {DocumentFix} from './types.ts';
 
 class LintServer {
   readonly connection: Connection;
@@ -63,35 +58,7 @@ class LintServer {
   lintDocuments: typeof lintDocuments;
   resolveXo: typeof resolveXo;
   reportStatus: typeof reportStatus;
-  /**
-	* Maps document directory URIs to discovered XO package URIs, including misses.
-	*/
-  foldersCache: Map<string, {uri?: string}>;
-  /**
-	* A mapping of document uri strings to configuration options
-	*/
-  configurationCache: Map<string, XoConfig>;
-  /**
-	* A mapping of folderPaths to the resolved XO module and package version.
-	*/
-  xoCache: Map<string, ResolvedXo>;
-  /**
-	* A mapping of document uri strings to their last calculated fixes
-	*/
-  documentFixCache: Map<string, Map<string, XoFix>>;
-  /**
-	* A mapping of document uri strings to their last calculated suggestions
-	*/
-  documentSuggestionsCache: Map<string, Map<string, Linter.LintSuggestion[]>>;
-  /**
-   * Only diagnostics from the current lint context may authorize quick-fix edits.
-   */
-  documentDiagnosticsCache: Map<string, {
-    document: TextDocument;
-    version: number;
-    revision: number;
-    diagnostics: Diagnostic[];
-  }>;
+  readonly cacheManager: CacheManager;
 
   /**
 	* flag which helps gracefully stopping and shutting down
@@ -112,12 +79,6 @@ class LintServer {
    * received the initialize response with the initialized notification.
    */
   isInitialized = false;
-
-  /**
-   * Pending configuration/module lookups must not repopulate caches after invalidation.
-   * Track all of them with configuration revisions
-   */
-  configurationRevision = 0;
 
   readonly statusErrors = new Map<string, string>();
 
@@ -167,12 +128,7 @@ class LintServer {
     this.connection.onDocumentRangeFormatting(this.handleDocumentFormattingRequest);
     this.connection.onCodeAction(this.handleCodeActionRequest);
 
-    this.xoCache = new Map();
-    this.configurationCache = new Map();
-    this.foldersCache = new Map();
-    this.documentFixCache = new Map();
-    this.documentSuggestionsCache = new Map();
-    this.documentDiagnosticsCache = new Map();
+    this.cacheManager = new CacheManager();
   }
 
   /**
@@ -203,7 +159,7 @@ class LintServer {
     return document !== undefined
       && this.documents.get(document.uri) === document
       && document.version === version
-      && this.configurationRevision === revision;
+      && this.cacheManager.configurationRevision === revision;
   }
 
   /**
@@ -292,13 +248,9 @@ class LintServer {
       }
     }
 
-    this.configurationRevision++;
-    this.logger.debug(`Configuration changed: invalidating caches (revision ${this.configurationRevision})`);
-    this.configurationCache.clear();
-    this.xoCache.clear();
-    this.documentFixCache.clear();
-    this.documentSuggestionsCache.clear();
-    this.documentDiagnosticsCache.clear();
+    this.cacheManager.incrementConfigurationRevision();
+    this.logger.debug(`Configuration changed: invalidating caches (revision ${this.cacheManager.configurationRevision})`);
+    this.cacheManager.clearConfigurationCaches();
     return this.lintDocuments(this.documents.all());
   }
 
@@ -320,7 +272,7 @@ class LintServer {
 
     const document = this.documents.get(parameters.textDocument.uri);
     const version = document?.version;
-    const revision = this.configurationRevision;
+    const revision = this.cacheManager.configurationRevision;
 
     return new Promise((resolve, reject) => {
       /**
@@ -378,7 +330,7 @@ class LintServer {
 
     const cachedTextDocument = this.documents.get(parameters.textDocument.uri);
     const version = cachedTextDocument?.version;
-    const revision = this.configurationRevision;
+    const revision = this.cacheManager.configurationRevision;
 
     return new Promise((resolve, reject) => {
       /**
@@ -463,7 +415,7 @@ class LintServer {
 
     const document = this.documents.get(parameters.textDocument.uri);
     const version = document?.version;
-    const revision = this.configurationRevision;
+    const revision = this.cacheManager.configurationRevision;
 
     return new Promise<CodeAction[] | undefined>((resolve, reject) => {
       /**
@@ -565,11 +517,9 @@ class LintServer {
     }
 
     const openDocument = event.document;
-    const revision = this.configurationRevision;
+    const revision = this.cacheManager.configurationRevision;
     // Requests already queued ahead of this relint must not consume old offsets.
-    this.documentFixCache.delete(openDocument.uri);
-    this.documentSuggestionsCache.delete(openDocument.uri);
-    this.documentDiagnosticsCache.delete(openDocument.uri);
+    this.cacheManager.deleteUriCaches(openDocument.uri);
     this.logger.debug(`Document changed: invalidated edits for ${openDocument.uri} v${openDocument.version}`);
     // Keep the notification's text and version together throughout asynchronous linting.
     const documentSnapshot = TextDocument.create(openDocument.uri, openDocument.languageId, openDocument.version, openDocument.getText());
@@ -579,7 +529,7 @@ class LintServer {
      */
     this.queue.push(async () => {
       try {
-        if (this.documents.get(documentSnapshot.uri) !== openDocument || documentSnapshot.version !== openDocument.version || this.configurationRevision !== revision) {
+        if (this.documents.get(documentSnapshot.uri) !== openDocument || documentSnapshot.version !== openDocument.version || this.cacheManager.configurationRevision !== revision) {
           this.logger.debug(`Skipping obsolete queued lint: ${documentSnapshot.uri} v${documentSnapshot.version}`);
           return;
         }
@@ -595,7 +545,7 @@ class LintServer {
         const debouncedFunc = debounce(this.lintDocument, config.debounce ?? 0).bind(this);
         await debouncedFunc(documentSnapshot, openDocument, revision);
       } catch (error: unknown) {
-        if (this.documents.get(documentSnapshot.uri) === openDocument && openDocument.version === documentSnapshot.version && this.configurationRevision === revision) {
+        if (this.documents.get(documentSnapshot.uri) === openDocument && openDocument.version === documentSnapshot.version && this.cacheManager.configurationRevision === revision) {
           this.reportStatus(documentSnapshot.uri, error instanceof Error ? error : new Error(String(error)));
         }
       }
@@ -619,17 +569,15 @@ class LintServer {
     );
 
     this.logger.debug(`Document closed: invalidated edits for ${event.document.uri}`);
-    this.documentFixCache.delete(event.document.uri);
-    this.documentSuggestionsCache.delete(event.document.uri);
-    this.documentDiagnosticsCache.delete(event.document.uri);
-    for (const folder of this.foldersCache.keys()) {
+    this.cacheManager.deleteUriCaches(event.document.uri);
+    for (const folder of this.cacheManager.foldersCache.keys()) {
       if (folders.has(folder)) {
         continue;
       }
 
-      this.foldersCache.delete(folder);
-      this.xoCache.delete(folder);
-      this.configurationCache.delete(folder);
+      this.cacheManager.foldersCache.delete(folder);
+      this.cacheManager.xoCache.delete(folder);
+      this.cacheManager.configurationCache.delete(folder);
     }
 
     await this.connection?.sendDiagnostics({

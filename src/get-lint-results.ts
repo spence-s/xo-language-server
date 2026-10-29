@@ -39,7 +39,7 @@ async function getLintResults(
     context?: DocumentContext;
   } = {},
 ): Promise<XoResult> {
-  context ??= {document: this.documents.get(document.uri), version: document.version, revision: this.configurationRevision};
+  context ??= {document: this.documents.get(document.uri), version: document.version, revision: this.cacheManager.configurationRevision};
 
   // first we resolve all the configs we need
   const [
@@ -109,7 +109,7 @@ async function getLintResults(
     context.document !== undefined
     && this.documents.get(document.uri) === context.document
     && context.document.version === context.version
-    && this.configurationRevision === context.revision
+    && this.cacheManager.configurationRevision === context.revision
   ) {
     this.reportStatus(document.uri);
   }

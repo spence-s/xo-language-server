@@ -47,12 +47,12 @@ const report: XoResult = {
 async function createServer(t: TestContext, hasConfigurationSupport = false) {
   const server = sharedServer;
   server.statusErrors.clear();
-  server.configurationCache.clear();
-  server.xoCache.clear();
-  server.foldersCache.clear();
-  server.documentFixCache.clear();
-  server.documentSuggestionsCache.clear();
-  server.documentDiagnosticsCache.clear();
+  server.cacheManager.configurationCache.clear();
+  server.cacheManager.xoCache.clear();
+  server.cacheManager.foldersCache.clear();
+  server.cacheManager.documentFixCache.clear();
+  server.cacheManager.documentSuggestionsCache.clear();
+  server.cacheManager.documentDiagnosticsCache.clear();
   t.mock.method(server.logger, 'info', () => undefined);
   t.mock.method(server.logger, 'error', () => undefined);
   const logs = t.mock.method(server.logger, 'debug', () => undefined);
@@ -63,7 +63,7 @@ async function createServer(t: TestContext, hasConfigurationSupport = false) {
   const documents = new Map([[document.uri, document]]);
   Object.defineProperty(documents, 'all', {value: documents.values.bind(documents)});
   Object.defineProperty(server, 'documents', {value: documents, configurable: true});
-  server.configurationCache.set(document.uri, {enable: true, format: {enable: true}});
+  server.cacheManager.configurationCache.set(document.uri, {enable: true, format: {enable: true}});
   const diagnostics = t.mock.method(server.connection, 'sendDiagnostics', async () => undefined);
   const notifications = t.mock.method(server.connection, 'sendNotification', async () => undefined);
   t.mock.method(server, 'getLintResults', async () => report);
@@ -163,9 +163,9 @@ for (const scenario of ['close', 'reopen', 'configuration', 'late-failure']) {
     const published = diagnostics.mock.calls.map(call => call.arguments[0]?.diagnostics.length);
     const expected = scenario === 'configuration' ? [1] : (scenario === 'reopen' ? [0, 1] : [0]);
     t.assert.deepStrictEqual(published, expected);
-    t.assert.strictEqual(server.documentFixCache.has(document.uri), scenario === 'configuration' || scenario === 'reopen');
-    t.assert.strictEqual(server.documentSuggestionsCache.has(document.uri), scenario === 'configuration' || scenario === 'reopen');
-    t.assert.strictEqual(server.documentDiagnosticsCache.has(document.uri), scenario === 'configuration' || scenario === 'reopen');
+    t.assert.strictEqual(server.cacheManager.documentFixCache.has(document.uri), scenario === 'configuration' || scenario === 'reopen');
+    t.assert.strictEqual(server.cacheManager.documentSuggestionsCache.has(document.uri), scenario === 'configuration' || scenario === 'reopen');
+    t.assert.strictEqual(server.cacheManager.documentDiagnosticsCache.has(document.uri), scenario === 'configuration' || scenario === 'reopen');
     t.assert.ok(logs.mock.calls.some(call => String(call.arguments[0]).includes('Discarding obsolete lint result')));
   });
 }
@@ -211,7 +211,7 @@ for (const request of ['formatting', 'source-fix-all', 'all-fixes']) {
     void test(`${request} rejects changes during XO fixing: ${change}`, async (t: TestContext) => {
       const {server, document, documents, logs} = await createServer(t);
       await server.lintDocument(document);
-      server.documentFixCache.get(document.uri)!.set('overlap', {
+      server.cacheManager.documentFixCache.get(document.uri)!.set('overlap', {
         label: 'Overlap', documentVersion: 1, ruleId: 'test-rule', edit: {range: [2, 4], text: 'Y'},
       });
       const started = Promise.withResolvers<void>();
@@ -312,7 +312,7 @@ for (const {name, settings, expected, errorCount} of [
     await server.handleInitialize({
       processId: null, rootUri: null, capabilities: {}, initializationOptions: fallbackStartupSettings,
     });
-    server.configurationCache.clear();
+    server.cacheManager.configurationCache.clear();
     const configuration = t.mock.method(server.connection.workspace, 'getConfiguration', async () => ({}));
     const errors = t.mock.method(server.logger, 'error', () => undefined);
     t.assert.deepStrictEqual(await server.getDocumentConfig(document), fallbackStartupSettings);
@@ -360,9 +360,9 @@ void test('fallback disable notification discards pending lint diagnostics and e
   await finished;
 
   t.assert.deepStrictEqual(diagnostics.mock.calls.map(call => call.arguments[0]!.diagnostics), [[]]);
-  t.assert.strictEqual(server.documentFixCache.get(document.uri)?.size, 0);
-  t.assert.strictEqual(server.documentSuggestionsCache.get(document.uri)?.size, 0);
-  t.assert.deepStrictEqual(server.documentDiagnosticsCache.get(document.uri)?.diagnostics, []);
+  t.assert.strictEqual(server.cacheManager.documentFixCache.get(document.uri)?.size, 0);
+  t.assert.strictEqual(server.cacheManager.documentSuggestionsCache.get(document.uri)?.size, 0);
+  t.assert.deepStrictEqual(server.cacheManager.documentDiagnosticsCache.get(document.uri)?.diagnostics, []);
   const config = await server.getDocumentConfig(document);
   t.assert.strictEqual(config.enable, false);
   t.assert.ok(logs.mock.calls.some(call => String(call.arguments[0]).includes('Discarding obsolete lint result')));
@@ -374,7 +374,7 @@ void test('fallback disable notification discards pending lint diagnostics and e
  */
 void test('configuration invalidation rejects pending settings cache fills', async (t: TestContext) => {
   const {server, document, logs} = await createServer(t, true);
-  server.configurationCache.clear();
+  server.cacheManager.configurationCache.clear();
   const release = Promise.withResolvers<{path: string}>();
   let isFirst = true;
   /**
@@ -399,7 +399,7 @@ void test('configuration invalidation rejects pending settings cache fills', asy
   release.resolve({path: 'old-xo'});
   await pending;
 
-  t.assert.strictEqual(server.configurationCache.get(document.uri)?.path, 'new-xo');
+  t.assert.strictEqual(server.cacheManager.configurationCache.get(document.uri)?.path, 'new-xo');
   t.assert.ok(logs.mock.calls.some(call => String(call.arguments[0]).includes('Discarding obsolete configuration cache fill')));
 });
 
@@ -432,7 +432,7 @@ void test('configuration invalidation rejects pending XO module cache fills', as
   await pending;
   await finished;
 
-  t.assert.strictEqual(server.xoCache.size, 0);
+  t.assert.strictEqual(server.cacheManager.xoCache.size, 0);
   t.assert.ok(logs.mock.calls.some(call => String(call.arguments[0]).includes('Discarding obsolete XO module cache fill')));
 });
 
@@ -506,12 +506,12 @@ for (const request of ['background', 'formatting', 'source-fix-all', 'all-fixes'
       void test(`${request} ignores obsolete XO ${outcome} status after ${change}`, {timeout: 5000}, async (t: TestContext) => {
         const {server, document, documents, notifications} = await createServer(t);
         await server.lintDocument(document);
-        server.documentFixCache.get(document.uri)!.set('overlap', {
+        server.cacheManager.documentFixCache.get(document.uri)!.set('overlap', {
           label: 'Overlap', documentVersion: 1, ruleId: 'test-rule', edit: {range: [2, 4], text: 'Y'},
         });
         t.mock.method(server, 'getLintResults', getLintResults.bind(server));
         const scopeUri = URI.file(process.cwd()).toString();
-        server.foldersCache.set(path.dirname(document.uri), {uri: scopeUri});
+        server.cacheManager.foldersCache.set(path.dirname(document.uri), {uri: scopeUri});
         t.mock.method(server, 'getDocumentFolder', async () => ({uri: scopeUri}));
         let isEnable = true;
         t.mock.method(server, 'getDocumentConfig', async () => ({enable: isEnable, format: {enable: true}}));
@@ -688,7 +688,7 @@ void test('XO status retains the revision from before lint preparation', {timeou
     return {enable: false};
   });
   const scopeUri = URI.file(process.cwd()).toString();
-  server.foldersCache.set(path.dirname(document.uri), {uri: scopeUri});
+  server.cacheManager.foldersCache.set(path.dirname(document.uri), {uri: scopeUri});
   t.mock.method(server, 'getDocumentFolder', async () => ({uri: scopeUri}));
   const lintText = t.mock.fn(async () => report);
   t.mock.method(server, 'resolveXo', async () => ({version: '5.0.0', xo: {lintText}}));

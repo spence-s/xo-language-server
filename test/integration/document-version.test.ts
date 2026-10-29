@@ -65,5 +65,5 @@ void test('document changes queue stable text and version pairs for linting', as
 
   t.assert.deepStrictEqual(analyzed, ['bad();', 'newer();']);
   t.assert.deepStrictEqual(diagnostics.mock.calls.map(call => call.arguments[0]?.version), [2]);
-  t.assert.strictEqual(server.documentFixCache.get(document.uri)?.values().next().value?.documentVersion, 2);
+  t.assert.strictEqual(server.cacheManager.documentFixCache.get(document.uri)?.values().next().value?.documentVersion, 2);
 });

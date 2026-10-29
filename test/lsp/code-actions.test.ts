@@ -62,8 +62,8 @@ void describe('Server code actions', () => {
     t.mock.method(server, 'getDocumentFormatting');
     t.mock.method(server, 'getDocumentConfig', async () => ({enable: true}));
     const document = documents.get('uri')!;
-    server.documentDiagnosticsCache.set(document.uri, {
-      document, version: document.version, revision: server.configurationRevision,
+    server.cacheManager.documentDiagnosticsCache.set(document.uri, {
+      document, version: document.version, revision: server.cacheManager.configurationRevision,
       diagnostics: getCodeActionParameters().context.diagnostics,
     });
   });

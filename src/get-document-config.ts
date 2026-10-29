@@ -15,8 +15,8 @@ async function getDocumentConfig(
   this: LintServer,
   document: TextDocumentIdentifier,
 ): Promise<XoConfig> {
-  const revision = this.configurationRevision;
-  const cached = this.configurationCache.get(document.uri);
+  const revision = this.cacheManager.configurationRevision;
+  const cached = this.cacheManager.configurationCache.get(document.uri);
   if (cached) {
     return cached;
   }
@@ -42,8 +42,8 @@ async function getDocumentConfig(
     format: {enable: settings.format?.enable ?? false},
   };
   // A notification may have invalidated this lookup while it was awaiting I/O.
-  if (revision === this.configurationRevision) {
-    this.configurationCache.set(document.uri, config);
+  if (revision === this.cacheManager.configurationRevision) {
+    this.cacheManager.configurationCache.set(document.uri, config);
   } else {
     this.logger.debug(`Discarding obsolete configuration cache fill: ${document.uri} revision ${revision}`);
   }

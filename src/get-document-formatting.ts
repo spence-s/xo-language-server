@@ -17,7 +17,7 @@ async function getDocumentFormatting(
   context?: DocumentContext,
 ): Promise<DocumentFix> {
   const cachedTextDocument = this.documents.get(uri);
-  context ??= {document: cachedTextDocument, version: cachedTextDocument?.version, revision: this.configurationRevision};
+  context ??= {document: cachedTextDocument, version: cachedTextDocument?.version, revision: this.cacheManager.configurationRevision};
 
   const defaultResponse = {
     ...(cachedTextDocument && {documentVersion: cachedTextDocument.version}),
@@ -28,7 +28,7 @@ async function getDocumentFormatting(
     return defaultResponse;
   }
 
-  const documentFixCache = this.documentFixCache.get(uri);
+  const documentFixCache = this.cacheManager.documentFixCache.get(uri);
 
   if (documentFixCache === undefined || documentFixCache.size === 0) {
     return defaultResponse;

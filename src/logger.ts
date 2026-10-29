@@ -14,7 +14,7 @@ export class Logger implements RemoteConsole {
    * Inspect non-string values to retain useful details such as stack traces.
    */
   error = (message: unknown): void => {
-    this.connection.console.error(typeof message === 'string' ? message : inspect(message));
+    this.connection.console.error(`[xo-language-server] ${new Date().toISOString()} ${typeof message === 'string' ? message : inspect(message)}`);
   };
 
   /**
@@ -22,7 +22,7 @@ export class Logger implements RemoteConsole {
    * Preserve strings and inspect other values before sending them to the client.
    */
   warn = (message: unknown): void => {
-    this.connection.console.warn(typeof message === 'string' ? message : inspect(message));
+    this.connection.console.warn(`[xo-language-server] ${new Date().toISOString()} ${typeof message === 'string' ? message : inspect(message)}`);
   };
 
   /**
@@ -30,7 +30,7 @@ export class Logger implements RemoteConsole {
    * Preserve strings so ordinary messages are not wrapped in inspection quotes.
    */
   info = (message: unknown): void => {
-    this.connection.console.info(typeof message === 'string' ? message : inspect(message));
+    this.connection.console.info(`[xo-language-server] ${new Date().toISOString()} ${typeof message === 'string' ? message : inspect(message)}`);
   };
 
   /**
@@ -38,7 +38,7 @@ export class Logger implements RemoteConsole {
    * Inspect non-string values because the protocol accepts only string messages.
    */
   log = (message: unknown): void => {
-    this.connection.console.log(typeof message === 'string' ? message : inspect(message));
+    this.connection.console.log(`[xo-language-server] ${new Date().toISOString()} ${typeof message === 'string' ? message : inspect(message)}`);
   };
 
   /**
@@ -46,7 +46,7 @@ export class Logger implements RemoteConsole {
    * Keep string messages unchanged and inspect all other values for the client.
    */
   debug = (message: unknown): void => {
-    this.connection.console.debug(typeof message === 'string' ? message : inspect(message));
+    this.connection.console.debug(`[xo-language-server] ${new Date().toISOString()} ${typeof message === 'string' ? message : inspect(message)}`);
   };
 
   /**

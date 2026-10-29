@@ -6,6 +6,7 @@ import type {
   XoFix,
   Linter,
 } from './types.ts';
+import type {Logger} from './logger.ts';
 
 export class CacheManager {
   /**
@@ -43,10 +44,13 @@ export class CacheManager {
    */
   configurationRevision = 0;
 
+  logger: Logger;
+
   /**
    * Each server owns independent cache maps for its lifetime.
    */
-  constructor() {
+  constructor(logger: Logger) {
+    this.logger = logger;
     this.xoCache = new Map();
     this.configurationCache = new Map();
     this.foldersCache = new Map();
@@ -59,6 +63,7 @@ export class CacheManager {
    * Full cleanup retains map identities and does not advance the settings revision.
    */
   clearAllCaches() {
+    this.logger.debug('clearing all caches');
     this.configurationCache.clear();
     this.xoCache.clear();
     this.foldersCache.clear();
@@ -71,6 +76,7 @@ export class CacheManager {
    * Settings changes invalidate lint state but retain package discovery results.
    */
   clearConfigurationCaches() {
+    this.logger.debug(`Configuration changed: invalidating caches (revision ${this.configurationRevision})`);
     this.configurationCache.clear();
     this.xoCache.clear();
     this.documentFixCache.clear();
@@ -82,6 +88,7 @@ export class CacheManager {
    * Separate revision advancement preserves the server's invalidate/log/clear order.
    */
   incrementConfigurationRevision() {
+    this.logger.debug('Increasing configurationRevision');
     this.configurationRevision++;
   }
 
@@ -89,6 +96,7 @@ export class CacheManager {
    * Document edits invalidate offsets, not configuration or package discovery.
    */
   deleteUriCaches(uri: string) {
+    this.logger.debug('Deleting URI caches');
     this.documentFixCache.delete(uri);
     this.documentSuggestionsCache.delete(uri);
     this.documentDiagnosticsCache.delete(uri);

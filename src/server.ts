@@ -128,7 +128,7 @@ class LintServer {
     this.connection.onDocumentRangeFormatting(this.handleDocumentFormattingRequest);
     this.connection.onCodeAction(this.handleCodeActionRequest);
 
-    this.cacheManager = new CacheManager();
+    this.cacheManager = new CacheManager(this.logger);
   }
 
   /**
@@ -249,7 +249,6 @@ class LintServer {
     }
 
     this.cacheManager.incrementConfigurationRevision();
-    this.logger.debug(`Configuration changed: invalidating caches (revision ${this.cacheManager.configurationRevision})`);
     this.cacheManager.clearConfigurationCaches();
     return this.lintDocuments(this.documents.all());
   }

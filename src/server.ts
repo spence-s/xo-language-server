@@ -2,7 +2,6 @@ import * as process from 'node:process';
 import * as path from 'node:path';
 import {
   type CodeAction,
-  type Diagnostic,
   createConnection,
   ProposedFeatures,
   TextDocuments,
@@ -29,7 +28,6 @@ import Queue from 'queue';
 import type {
   ClientCapabilities,
   CodeActionParams,
-  RemoteConsole,
   ServerCapabilities,
 } from 'vscode-languageserver';
 import getCodeactions from './get-code-actions.ts';
@@ -236,6 +234,8 @@ class LintServer {
       return;
     }
 
+    this.logger.debug('handling configuration change');
+
     if (!this.initializeParams?.capabilities.workspace?.configuration) {
       const settings = parameters.settings as unknown;
       if (settings !== null && typeof settings === 'object' && !Array.isArray(settings) && 'xo' in settings) {
@@ -412,6 +412,8 @@ class LintServer {
       throw new ResponseError(ErrorCodes.ServerNotInitialized, 'Waiting for initialized notification');
     }
 
+    this.logger.debug('handling codeAction request');
+
     const document = this.documents.get(parameters.textDocument.uri);
     const version = document?.version;
     const revision = this.cacheManager.configurationRevision;
@@ -515,11 +517,12 @@ class LintServer {
       return;
     }
 
+    this.logger.debug('handling document change');
+
     const openDocument = event.document;
     const revision = this.cacheManager.configurationRevision;
     // Requests already queued ahead of this relint must not consume old offsets.
     this.cacheManager.deleteUriCaches(openDocument.uri);
-    this.logger.debug(`Document changed: invalidated edits for ${openDocument.uri} v${openDocument.version}`);
     // Keep the notification's text and version together throughout asynchronous linting.
     const documentSnapshot = TextDocument.create(openDocument.uri, openDocument.languageId, openDocument.version, openDocument.getText());
 

@@ -167,6 +167,14 @@ LSP IDs, such as `javascriptreact` for JSX and `typescriptreact` for TSX.
 - The inherited optional `textDocument/xo/allFixes` request returns
   `{documentVersion, edits}`. New clients can use standard code actions instead.
 
+## Request, notification, and cache flowcharts
+
+Open [the protocol and cache atlas](docs/request-notification-flows.html) directly
+in a browser for detailed, offline flowcharts of every application request and
+notification, shared function paths, cache hits and invalidation, queue timing,
+and stale-result guards. The guide also documents relevant library-managed
+messages and current implementation caveats, with links to source files.
+
 ## Development
 
 ```sh

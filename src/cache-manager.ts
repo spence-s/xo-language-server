@@ -50,13 +50,40 @@ export class CacheManager {
    * Each server owns independent cache maps for its lifetime.
    */
   constructor(logger: Logger) {
+    function createLoggingMap<K, V>(name: string): Map<K, V> {
+      const targetMap = new Map<K, V>();
+
+      return new Proxy(targetMap, {
+        get(target, prop, receiver: unknown) {
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+          const value = Reflect.get(target, prop, receiver);
+
+          // Intercept and wrap method calls
+          if (typeof value === 'function') {
+            return function (this: unknown, ...args: unknown[]) {
+              // logger.debug(`Map ${name}: .${String(prop)}()
+              //   Arguments: ${JSON.stringify(args)}`);
+
+              // Execute the original method bound to the target Map
+              // eslint-disable-next-line @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
+              return value.apply(target, args);
+            };
+          }
+
+          // Return standard properties (like .size) without logging
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-return
+          return value;
+        },
+      });
+    }
+
     this.logger = logger;
-    this.xoCache = new Map();
-    this.configurationCache = new Map();
-    this.foldersCache = new Map();
-    this.documentFixCache = new Map();
-    this.documentSuggestionsCache = new Map();
-    this.documentDiagnosticsCache = new Map();
+    this.xoCache = createLoggingMap('xoCache');
+    this.configurationCache = createLoggingMap('configurationCache');
+    this.foldersCache = createLoggingMap('foldersCache');
+    this.documentFixCache = createLoggingMap('documentFixCache');
+    this.documentSuggestionsCache = createLoggingMap('documentSuggestionsCache');
+    this.documentDiagnosticsCache = createLoggingMap('documentDiagnosticsCache');
   }
 
   /**
@@ -96,7 +123,7 @@ export class CacheManager {
    * Document edits invalidate offsets, not configuration or package discovery.
    */
   deleteUriCaches(uri: string) {
-    this.logger.debug('Deleting URI caches');
+    this.logger.debug(`Deleting URI caches: ${uri}`);
     this.documentFixCache.delete(uri);
     this.documentSuggestionsCache.delete(uri);
     this.documentDiagnosticsCache.delete(uri);

@@ -509,6 +509,7 @@ class LintServer {
 	 * configuration lookup, not deferred for replay after initialized.
 	 * Capture each notification and revision before queueing because synchronization
 	 * mutates the live document even while an earlier queued lint is awaiting XO.
+	 * Skip the debounce timer when no delay is configured so edit requests don't wait for it.
 	 * @param event - The document change event whose current contents should be linted.
 	 */
   handleDocumentsOnDidChangeContent(event: TextDocumentChangeEvent<TextDocument>) {
@@ -542,9 +543,14 @@ class LintServer {
         }
 
         const config = await this.getDocumentConfig(documentSnapshot);
-        const {default: debounce} = await import('p-debounce');
+        const delay = config.debounce ?? 0;
+        if (delay === 0) {
+          await this.lintDocument(documentSnapshot, openDocument, revision);
+          return;
+        }
 
-        const debouncedFunc = debounce(this.lintDocument, config.debounce ?? 0).bind(this);
+        const {default: debounce} = await import('p-debounce');
+        const debouncedFunc = debounce(this.lintDocument, delay).bind(this);
         await debouncedFunc(documentSnapshot, openDocument, revision);
       } catch (error: unknown) {
         if (this.documents.get(documentSnapshot.uri) === openDocument && openDocument.version === documentSnapshot.version && this.cacheManager.configurationRevision === revision) {

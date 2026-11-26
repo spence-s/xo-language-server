@@ -113,6 +113,25 @@ for (const supportsDocumentChanges of [true, false, undefined]) {
   }
 }
 
+/**
+ * The default lint path should publish diagnostics without making the edit queue wait for a timer.
+ */
+void test('document changes lint without scheduling a timer by default', async (t: TestContext) => {
+  const {server, document, diagnostics} = await createServer(t);
+  const finished = new Promise<void>(resolve => {
+    server.queue.addEventListener('end', () => {
+      resolve();
+    }, {once: true});
+  });
+  const timer = t.mock.method(globalThis, 'setTimeout');
+
+  server.handleDocumentsOnDidChangeContent({document});
+  await finished;
+
+  t.assert.strictEqual(diagnostics.mock.callCount(), 1);
+  t.assert.strictEqual(timer.mock.callCount(), 0);
+});
+
 for (const scenario of ['close', 'reopen', 'configuration', 'late-failure']) {
   /**
    * Holds one lint across a lifecycle transition. Neither a successful obsolete

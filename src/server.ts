@@ -529,6 +529,7 @@ class LintServer {
 
     /**
      * Let the queue wait for lint preparation and execution before starting more work.
+     * Preparation errors still need to replace diagnostics for the current document.
      */
     this.queue.push(async () => {
       try {
@@ -553,8 +554,11 @@ class LintServer {
         const debouncedFunc = debounce(this.lintDocument, delay).bind(this);
         await debouncedFunc(documentSnapshot, openDocument, revision);
       } catch (error: unknown) {
-        if (this.documents.get(documentSnapshot.uri) === openDocument && openDocument.version === documentSnapshot.version && this.cacheManager.configurationRevision === revision) {
-          this.reportStatus(documentSnapshot.uri, error instanceof Error ? error : new Error(String(error)));
+        if (this.isDocumentCurrent(openDocument, documentSnapshot.version, revision)) {
+          const {uri, version} = documentSnapshot;
+          this.cacheManager.deleteUriCaches(uri);
+          this.reportStatus(uri, error instanceof Error ? error : new Error(String(error)));
+          await this.connection.sendDiagnostics({uri, version, diagnostics: []});
         }
       }
     });

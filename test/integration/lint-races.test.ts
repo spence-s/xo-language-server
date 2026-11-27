@@ -617,6 +617,30 @@ for (const request of ['background', 'formatting', 'source-fix-all', 'all-fixes'
   }
 }
 
+/**
+ * A failed settings refresh must replace diagnostics already shown by the editor.
+ */
+void test('current background configuration failure clears published diagnostics', async (t: TestContext) => {
+  const {server, document, diagnostics} = await createServer(t, true);
+  await server.lintDocument(document);
+  t.assert.strictEqual(diagnostics.mock.calls[0]?.arguments[0]?.diagnostics.length, 1);
+
+  t.mock.method(server.connection.workspace, 'getConfiguration', async () => 'invalid settings');
+  const finished = new Promise<void>(resolve => {
+    server.queue.addEventListener('end', () => {
+      resolve();
+    }, {once: true});
+  });
+  await server.handleDidChangeConfiguration({settings: {}});
+  await finished;
+
+  t.assert.deepStrictEqual(diagnostics.mock.calls[1]?.arguments[0], {
+    uri: document.uri,
+    version: document.version,
+    diagnostics: [],
+  });
+});
+
 for (const request of ['background', 'formatting', 'quickfix']) {
   for (const change of ['edit', 'close', 'reopen', 'configuration']) {
     /**

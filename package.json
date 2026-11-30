@@ -1,6 +1,6 @@
 {
   "name": "xo-language-server",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "Standalone XO language server for editors supporting the Language Server Protocol.",
   "license": "MIT",
   "repository": "github:spence-s/xo-language-server",

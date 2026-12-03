@@ -110,5 +110,4 @@ Use `npm run test:coverage` for coverage.
 
 ## License
 
-MIT. The original server's Sam Verschueren copyright notice is preserved in
-[LICENSE](LICENSE).
+[MIT](LICENSE).
